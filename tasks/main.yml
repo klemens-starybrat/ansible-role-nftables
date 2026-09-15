@@ -1,0 +1,255 @@
+---
+- name: Gather the distribution facts this role needs
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - distribution
+  when: ansible_facts['distribution'] is not defined
+
+- name: Resolve the platform variable file
+  ansible.builtin.set_fact:
+    nftables_vars_file: "{{ lookup('ansible.builtin.first_found', params, errors='ignore') }}"
+  vars:
+    params:
+      files:
+        - "{{ ansible_facts['distribution'] }}-{{ ansible_facts['distribution_major_version'] }}.yml"
+        - "{{ ansible_facts['os_family'] }}.yml"
+      paths:
+        - "{{ role_path }}/vars"
+
+- name: Assert that the platform is supported
+  ansible.builtin.assert:
+    that:
+      - nftables_vars_file | length > 0
+    fail_msg: >-
+      No platform variable file for {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_major_version'] }}. Supporting a new
+      distribution means adding vars/<os_family>.yml to this role, not editing
+      its tasks.
+
+- name: Load the platform variables
+  ansible.builtin.include_vars: "{{ nftables_vars_file }}"
+
+- name: Assert that the distribution release is supported
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution_major_version'] in __nftables_supported_versions
+    fail_msg: >-
+      {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_major_version'] }} is not among the
+      releases this role has been exercised on
+      ({{ __nftables_supported_versions | join(', ') }}). Override
+      __nftables_supported_versions to proceed anyway.
+
+- name: Assert that only one ruleset source is configured
+  ansible.builtin.assert:
+    that:
+      - not nftables_ruleset_src or nftables_ruleset_template == 'nftables.conf.j2'
+    fail_msg: >-
+      nftables_ruleset_src and nftables_ruleset_template are mutually
+      exclusive. Use nftables_ruleset_src for a literal file, or
+      nftables_ruleset_template for a Jinja template, not both.
+
+- name: Assert that fragment names are bare filenames ending in .nft
+  ansible.builtin.assert:
+    that:
+      - item is match('^[A-Za-z0-9._-]+\.nft$')
+    fail_msg: >-
+      Fragment key '{{ item }}' is not a bare filename ending in .nft.
+      Fragments are rendered into {{ nftables_include_dir }} and included
+      in lexicographic order; use the NN-name.nft convention.
+  loop: "{{ nftables_fragments.keys() | list }}"
+
+- name: Collect the service facts
+  ansible.builtin.service_facts:
+
+- name: Detect conflicting firewall managers
+  ansible.builtin.set_fact:
+    nftables_conflicts: "{{ nftables_conflicts | default([]) + [item] }}"
+  loop: "{{ nftables_conflicting_services }}"
+  vars:
+    unit: "{{ ansible_facts['services'][item ~ '.service'] | default({}) }}"
+  when: >-
+    unit.state | default('') == 'running'
+    or unit.status | default('') is match('enabled')
+
+- name: Fail when another firewall manager owns this host
+  ansible.builtin.fail:
+    msg: >-
+      {{ nftables_conflicts | join(', ') }} is enabled or active on this host.
+      Two firewall managers fighting over one ruleset is worse than either
+      alone, and disabling one behind the operator's back is not this role's
+      call. Disable it deliberately, or set nftables_fail_on_conflict=false to
+      proceed anyway.
+  when:
+    - nftables_conflicts | default([]) | length > 0
+    - nftables_fail_on_conflict | bool
+
+- name: Warn that another firewall manager is present
+  ansible.builtin.debug:
+    msg: >-
+      {{ nftables_conflicts | join(', ') }} is enabled or active. Proceeding
+      because nftables_fail_on_conflict is false.
+  when:
+    - nftables_conflicts | default([]) | length > 0
+    - not nftables_fail_on_conflict | bool
+
+- name: Install nftables
+  ansible.builtin.package:
+    name: "{{ nftables_package }}"
+    state: present
+
+- name: Create the fragment include directory
+  ansible.builtin.file:
+    path: "{{ nftables_include_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Render the ruleset fragments
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ nftables_include_dir }}/{{ item.key }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop: "{{ nftables_fragments | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Reload nftables
+
+# A fragment dropped from nftables_fragments would otherwise stay on disk and
+# keep being included forever.
+- name: Find the fragments currently on disk
+  ansible.builtin.find:
+    paths: "{{ nftables_include_dir }}"
+    patterns: "*.nft"
+    file_type: file
+  register: nftables_present_fragments
+  when: nftables_purge_unmanaged_fragments | bool
+  check_mode: false
+
+- name: Purge unmanaged fragments
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ nftables_present_fragments.files | default([]) | map(attribute='path') | list }}
+  loop_control:
+    label: "{{ item | basename }}"
+  when:
+    - nftables_purge_unmanaged_fragments | bool
+    - item | basename not in nftables_fragments
+  notify: Reload nftables
+
+# Fragments must already be on disk: nft -c parses the include glob.
+- name: Render the ruleset
+  ansible.builtin.template:
+    src: "{{ nftables_ruleset_template }}"
+    dest: "{{ nftables_conf_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "{{ nftables_nft_bin }} -c -f %s"
+  when: not nftables_ruleset_src
+  notify: Reload nftables
+
+- name: Install the operator-supplied ruleset
+  ansible.builtin.copy:
+    src: "{{ nftables_ruleset_src }}"
+    dest: "{{ nftables_conf_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "{{ nftables_nft_bin }} -c -f %s"
+  when: nftables_ruleset_src | default('', true) | length > 0
+  notify: Reload nftables
+
+- name: Apply the ruleset inside the deadman window
+  block:
+    # nft has no confirm-or-revert. Schedule the undo before the lockout is
+    # possible, scoped to the managed table so nothing else can be damaged.
+    - name: Arm the deadman switch
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - "--on-active={{ nftables_deadman_delay }}"
+          - "{{ nftables_nft_bin }}"
+          - delete
+          - table
+          - "{{ nftables_table_family }}"
+          - "{{ nftables_table_name }}"
+      register: nftables_deadman
+      when: nftables_deadman_enabled | bool
+      changed_when: false  # armed and disarmed within this play; no lasting state
+
+    # systemd-run names the transient unit itself and reports it on stderr.
+    - name: Note the deadman timer unit
+      ansible.builtin.set_fact:
+        nftables_deadman_timer: "{{ nftables_deadman.stderr | regex_search('run-[0-9a-z-]+[.]timer') }}"
+      when: nftables_deadman.stderr is defined
+
+    - name: Create the service drop-in directory
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ nftables_service }}.service.d"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when:
+        - nftables_manage_service | bool
+        - nftables_override_execstop | bool
+
+    - name: Override ExecStop so stopping the unit keeps the ruleset loaded
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ nftables_service }}.service.d/10-no-flush-on-stop.conf"
+        content: |
+          [Service]
+          ExecStop=
+          ExecStop=/bin/true
+        owner: root
+        group: root
+        mode: "0644"
+      register: nftables_execstop_added
+      when:
+        - nftables_manage_service | bool
+        - nftables_override_execstop | bool
+
+    - name: Remove the ExecStop override
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ nftables_service }}.service.d/10-no-flush-on-stop.conf"
+        state: absent
+      register: nftables_execstop_removed
+      when:
+        - nftables_manage_service | bool
+        - not nftables_override_execstop | bool
+
+    # Must precede any handler: state=reloaded on a stopped unit starts it, but
+    # leaves it disabled, and that start would apply the ruleset regardless.
+    - name: Enable and start nftables
+      ansible.builtin.systemd_service:
+        name: "{{ nftables_service }}"
+        enabled: true
+        state: started
+        daemon_reload: >-
+          {{ nftables_execstop_added is changed or nftables_execstop_removed is changed }}
+      when: nftables_manage_service | bool
+
+    - name: Apply pending ruleset changes now, not at the end of the play
+      ansible.builtin.meta: flush_handlers
+
+    - name: Confirm the host is still reachable
+      ansible.builtin.wait_for_connection:
+        delay: 2
+        timeout: 60
+      when: not ansible_check_mode
+
+  always:
+    - name: Disarm the deadman switch
+      ansible.builtin.systemd_service:
+        name: "{{ nftables_deadman_timer }}"
+        state: stopped
+      when: nftables_deadman_timer | default('', true) | length > 0
+      changed_when: false
