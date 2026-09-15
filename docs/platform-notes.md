@@ -1,0 +1,153 @@
+# Platform notes
+
+Findings verified on the development VM, not reasoned from memory. Re-verify
+if any of these versions move.
+
+## Versions observed
+
+| Component | Version |
+| --- | --- |
+| Debian | 13.7 (trixie) |
+| Kernel | 6.12.107+deb13-amd64 |
+| `nftables` package | 1.1.3-1 |
+| `nft --version` | v1.1.3 (Commodore Bullmoose #4) |
+| systemd | 257 (257.13-1~deb13u1) |
+
+Observed 2026-09-15.
+
+## 1. `include` of a glob that matches zero files
+
+Not an error. Both of these return 0 with an empty `/etc/nftables.d`:
+
+```
+include "/etc/nftables.d/*.nft"          # at top level
+... inside a chain block                  # same result
+```
+
+A literal `include "/etc/nftables.d/nope.nft"` of a missing file *does* fail
+with `Error: File not found`.
+
+**Consequence for the role:** the include line is emitted unconditionally and
+no placeholder fragment is shipped. The include directory must still exist —
+only the glob is forgiving, and the role creates the directory before the
+config is rendered.
+
+## 2. The shipped `nftables.service`
+
+`/usr/lib/systemd/system/nftables.service`, verbatim:
+
+```ini
+[Unit]
+Description=nftables
+Documentation=man:nft(8) http://wiki.nftables.org
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StandardInput=null
+ProtectSystem=full
+ProtectHome=true
+ExecStart=/usr/sbin/nft -f /etc/nftables.conf
+ExecReload=/usr/sbin/nft -f /etc/nftables.conf
+ExecStop=/usr/sbin/nft flush ruleset
+
+[Install]
+WantedBy=sysinit.target
+```
+
+This confirms the assumptions behind the reload-never-restart rule:
+
+- `ExecReload` is a plain `nft -f`. It does not flush anything first, which is
+  why the ruleset file must open with the delete-then-create idiom — otherwise
+  every reload would append a second copy of every rule.
+- `ExecStop` is `nft flush ruleset`, which wipes **the entire ruleset**, not
+  just the managed table. A restart therefore destroys tables belonging to
+  Docker, libvirt, fail2ban and CrowdSec as collateral damage, on top of
+  leaving the host unfiltered between stop and start. Hence `state: reloaded`.
+- `Type=oneshot` with `RemainAfterExit=yes`: the unit reads as "active" after
+  a successful load even though no process persists.
+- Ordering is `Before=network-pre.target` with `DefaultDependencies=no`, so the
+  ruleset is in place before interfaces come up at boot.
+
+The `ExecStop` behaviour above is what `nftables_override_execstop` addresses.
+
+## 3. Does `nft -c -f` require root?
+
+Yes. As an unprivileged user it fails before parsing anything useful:
+
+```
+netlink: Error: cache initialization failed: Operation not permitted
+```
+
+**Consequence for the role:** the `validate:` hook on the config template only
+works when the task runs as root, so the role must be used with `become: true`.
+Verified that `nft -c -f` succeeds against a file whose target table does not
+exist yet (the delete-then-create idiom is checked, not executed), so a
+completely fresh host validates fine.
+
+`nft -c -f` has no side effect on the live ruleset — confirmed by checking that
+`nft list ruleset` stayed empty across several successful checks.
+
+## 4. `destroy table` availability
+
+Available and idempotent on 1.1.3: `nft destroy table inet doesnotexist`
+returns 0.
+
+The role still uses the three-line `table` / `delete table` / `table { ... }`
+idiom, because it works on nft versions that predate `destroy` and there is no
+concrete benefit here to requiring a newer one.
+
+Related: `nft delete table` on a missing table returns 1. This only matters for
+the deadman switch, where the table is guaranteed to exist by the time the
+timer fires.
+
+## 5. `systemd_service` with `state: reloaded` on a stopped unit
+
+`ansible.builtin.systemd_service` does **not** fail when the unit is loaded but
+inactive. It substitutes a start, reports `changed`, and the unit ends up
+active. Verified against a `disabled` + `inactive` `nftables.service`.
+
+Two caveats that keep the documented task order necessary anyway:
+
+- The substituted start leaves the unit **still disabled**, so it would not come
+  back after a reboot. Enabling has to be its own task regardless.
+- The start runs `ExecStart` against whatever is on disk, so relying on the
+  handler alone would apply the ruleset outside the deadman window on a fresh
+  host.
+
+Ordering requirement stands: ensure `enabled: true` and `state: started`
+in a regular task before any handler can fire.
+
+## 6. What `nft -c -f` catches
+
+| Case | Result |
+| --- | --- |
+| Set referenced before it is defined in the same file | Accepted (rc 0) |
+| Reference to a set that is never defined | **Rejected** (rc 1, `No such file or directory` pointing at `@setname`) |
+| Syntax error | **Rejected** (rc 1, with line and column) |
+
+Forward references within a file are fine, so set definitions do not have to
+precede the rules that use them. A typo in a set name is caught at validate
+time rather than at reload time, which is the case that matters.
+
+## Delete-then-create leaves other tables alone
+
+With a `table ip decoy` present, applying and re-applying a ruleset that uses
+the three-line idiom left `decoy` intact and did not duplicate any rule in the
+managed table. This is the property the whole design depends on.
+
+## `systemd-run` output format
+
+```
+$ systemd-run --on-active=180 /usr/sbin/nft delete table inet filter
+Running timer as unit: run-p1806-i2106.timer
+Will run service as unit: run-p1806-i2106.service
+```
+
+Both lines go to **stderr**. Auto-generated unit names are unique per
+invocation, so the role does not pass `--unit` and parses the timer name out of
+stderr instead of constructing it.
