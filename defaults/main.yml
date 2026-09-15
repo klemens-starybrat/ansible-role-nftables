@@ -1,0 +1,47 @@
+---
+# Platform-dependent values resolve from vars/<platform>.yml. They are
+# indirected through __-prefixed variables so that an operator setting
+# nftables_package in group_vars still wins over the loaded platform file.
+nftables_package: "{{ __nftables_package }}"
+nftables_service: "{{ __nftables_service }}"
+nftables_nft_bin: "{{ __nftables_nft_bin }}"
+nftables_conf_path: "{{ __nftables_conf_path }}"
+nftables_include_dir: "{{ __nftables_include_dir }}"
+
+# Table identity
+nftables_table_family: inet
+nftables_table_name: filter
+nftables_hook_priority: -10
+
+# Policy
+nftables_input_policy: drop
+nftables_output_policy: accept
+nftables_manage_forward: false
+nftables_forward_policy: drop
+
+# Base ruleset toggles
+nftables_ct_invalid_drop: true
+nftables_allow_icmp: true
+nftables_counters: true
+nftables_log_dropped: true
+nftables_log_prefix: "nft-in-drop: "
+nftables_log_rate: 5/minute
+
+# User content
+nftables_input_allow_tcp: [22]
+nftables_input_allow_udp: []
+nftables_sets: {}
+nftables_fragments: {}
+nftables_purge_unmanaged_fragments: true
+nftables_ruleset_template: nftables.conf.j2
+nftables_ruleset_src: ~
+
+# Safety
+nftables_deadman_enabled: true
+nftables_deadman_delay: 180
+nftables_conflicting_services:
+  - ufw
+  - firewalld
+nftables_fail_on_conflict: true
+nftables_manage_service: true
+nftables_override_execstop: false

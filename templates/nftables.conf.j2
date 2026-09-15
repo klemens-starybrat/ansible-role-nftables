@@ -1,0 +1,103 @@
+#jinja2: trim_blocks: True, lstrip_blocks: True
+#!{{ nftables_nft_bin }} -f
+{{ ansible_managed | comment }}
+# Scoped to {{ nftables_table_family }} {{ nftables_table_name }} only. Tables owned by other
+# software (Docker, libvirt, fail2ban, CrowdSec) are deliberately untouched.
+{% set counter = 'counter ' if nftables_counters | bool else '' %}
+
+# Declare, delete, recreate. The bare table line makes the delete safe on a
+# host where the table does not exist yet, and re-applying this file replaces
+# the managed table without touching any other.
+table {{ nftables_table_family }} {{ nftables_table_name }}
+delete table {{ nftables_table_family }} {{ nftables_table_name }}
+
+table {{ nftables_table_family }} {{ nftables_table_name }} {
+    {% for set_name, set_def in nftables_sets.items() %}
+    set {{ set_name }} {
+        type {{ set_def.type }}
+        {% if set_def.flags is defined %}
+        flags {{ set_def.flags | join(', ') if set_def.flags is not string else set_def.flags }}
+        {% endif %}
+        {% if set_def.timeout is defined %}
+        timeout {{ set_def.timeout }}
+        {% endif %}
+        {% if set_def.elements | default([]) | length > 0 %}
+        elements = { {{ set_def.elements | join(', ') }} }
+        {% endif %}
+    }
+
+    {% endfor %}
+    chain input {
+        type filter hook input priority {{ nftables_hook_priority }}; policy {{ nftables_input_policy }};
+
+        ct state established,related {{ counter }}accept
+        {% if nftables_ct_invalid_drop | bool %}
+        ct state invalid {{ counter }}drop
+        {% endif %}
+        iif lo {{ counter }}accept
+
+        # Anything claiming a loopback address from a real interface is spoofed.
+        iif != lo ip daddr 127.0.0.0/8 {{ counter }}drop
+        iif != lo ip6 daddr ::1/128 {{ counter }}drop
+        {% if nftables_allow_icmp | bool %}
+
+        # Neighbour discovery. Dropping these breaks IPv6 outright: no address
+        # resolution, no router discovery, no SLAAC.
+        ip6 saddr fe80::/10 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, nd-redirect } {{ counter }}accept
+        # MLD, needed for multicast group membership including NDP's own.
+        ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } {{ counter }}accept
+        # Error types. packet-too-big in particular is PMTUD; dropping it gives
+        # the classic "connects then hangs on large transfers" failure.
+        icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } {{ counter }}accept
+        icmp type { destination-unreachable, time-exceeded, parameter-problem } {{ counter }}accept
+        icmpv6 type echo-request limit rate 10/second {{ counter }}accept
+        icmp type echo-request limit rate 10/second {{ counter }}accept
+        {% endif %}
+
+        # Operator-supplied fragments. An empty or absent match is not an error.
+        include "{{ nftables_include_dir }}/*.nft"
+
+        {% for proto, entries in [('tcp', nftables_input_allow_tcp), ('udp', nftables_input_allow_udp)] %}
+        {% for entry in entries %}
+        {% set rule = entry if entry is mapping else {'port': entry} %}
+        {% set sources = [] if rule.saddr is not defined else ([rule.saddr] if rule.saddr is string else rule.saddr) %}
+        {% set v4 = sources | reject('search', ':') | list %}
+        {% set v6 = sources | select('search', ':') | list %}
+        {% set note = ' comment "' ~ rule.comment ~ '"' if rule.comment is defined else '' %}
+        {% if sources | length == 0 %}
+        {{ proto }} dport {{ rule.port }} {{ counter }}accept{{ note }}
+        {% endif %}
+        {% if v4 | length > 0 %}
+        ip saddr { {{ v4 | join(', ') }} } {{ proto }} dport {{ rule.port }} {{ counter }}accept{{ note }}
+        {% endif %}
+        {% if v6 | length > 0 %}
+        ip6 saddr { {{ v6 | join(', ') }} } {{ proto }} dport {{ rule.port }} {{ counter }}accept{{ note }}
+        {% endif %}
+        {% endfor %}
+        {% endfor %}
+
+        {% if nftables_log_dropped | bool %}
+        # A chain policy cannot log, so log explicitly before the drop.
+        limit rate {{ nftables_log_rate }} log prefix "{{ nftables_log_prefix }}"
+        {% endif %}
+        {{ counter }}drop
+    }
+
+    chain output {
+        type filter hook output priority {{ nftables_hook_priority }}; policy {{ nftables_output_policy }};
+
+        ct state established,related {{ counter }}accept
+        oif lo {{ counter }}accept
+    }
+    {% if nftables_manage_forward | bool %}
+
+    chain forward {
+        type filter hook forward priority {{ nftables_hook_priority }}; policy {{ nftables_forward_policy }};
+
+        ct state established,related {{ counter }}accept
+        {% if nftables_ct_invalid_drop | bool %}
+        ct state invalid {{ counter }}drop
+        {% endif %}
+    }
+    {% endif %}
+}
