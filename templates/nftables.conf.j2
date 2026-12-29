@@ -78,7 +78,7 @@ table {{ nftables_table_family }} {{ nftables_table_name }} {
 
         {% if nftables_log_dropped | bool %}
         # A chain policy cannot log, so log explicitly before the drop.
-        limit rate {{ nftables_log_rate }} log prefix "{{ nftables_log_prefix }}"
+        limit rate {{ nftables_log_rate }} {{ counter }}log prefix "{{ nftables_log_prefix }}"
         {% endif %}
         {{ counter }}drop
     }

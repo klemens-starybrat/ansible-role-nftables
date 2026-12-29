@@ -170,6 +170,10 @@ blocked service in thirty seconds and guessing. **Counters reset on every reload
 so a converge zeroes them — read them relative to the last run, not as totals
 since boot.
 
+At the end of the input chain, the counter on the log rule shows how many packets
+were logged and the one on the drop rule shows how many were dropped. The
+difference is what `nftables_log_rate` kept out of the log.
+
 ```yaml
 nftables_log_dropped: true
 ```
