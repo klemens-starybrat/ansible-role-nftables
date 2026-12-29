@@ -1,6 +1,7 @@
 # Ansible Role: nftables
 
-Installs nftables and manages one persistent ruleset table on a Debian host.
+Installs nftables and manages one persistent ruleset table on a Debian or Ubuntu
+host.
 
 The role owns a single table (`inet filter` by default) and the persistence
 mechanism, nothing else. It never emits `flush ruleset`, so tables belonging to
@@ -19,12 +20,14 @@ The role must run with `become: true`. `nft -c -f`, used to validate the
 generated ruleset before it is installed, requires root and fails with
 `cache initialization failed: Operation not permitted` as an ordinary user.
 
-Debian 13 (trixie) is the only supported platform. Package, service, binary and
-path names all come from `vars/Debian.yml`; supporting another distribution is
-a matter of adding a vars file, not editing tasks.
+Debian 13 (trixie) and Ubuntu 26.04 (resolute) are supported. Package, service,
+binary and path names all come from the platform file in `vars/`; supporting
+another distribution is a matter of adding a vars file, not editing tasks.
 
 No other firewall manager may own the host. The role refuses to run if `ufw` or
-`firewalld` is enabled or active, and it will not disable them for you.
+`firewalld` is enabled or active, and it will not disable them for you. Ubuntu
+installs `ufw` and enables its unit while the firewall itself is off, so `ufw`
+only counts when `/etc/ufw/ufw.conf` says `ENABLED=yes`.
 
 Out-of-band changes made with `nft` directly are **not** detected. File state is
 the source of truth, and the kernel's normalised output can never be diffed
@@ -298,7 +301,8 @@ nftables_conflicting_services: [ufw, firewalld]
 ```
 
 Services treated as competing firewall managers. Any one of them that is enabled
-or active on the host is a conflict.
+or active on the host is a conflict. `ufw` is ignored while its own configuration
+says it is off.
 
 ```yaml
 nftables_fail_on_conflict: true

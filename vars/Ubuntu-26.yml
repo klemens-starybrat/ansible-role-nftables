@@ -1,0 +1,10 @@
+---
+__nftables_package: nftables
+__nftables_service: nftables
+__nftables_nft_bin: /usr/sbin/nft
+__nftables_conf_path: /etc/nftables.conf
+__nftables_include_dir: /etc/nftables.d
+
+# Major versions this role has actually been exercised on.
+__nftables_supported_versions:
+  - "26"
