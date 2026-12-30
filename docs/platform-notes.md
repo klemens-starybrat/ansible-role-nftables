@@ -151,3 +151,14 @@ Will run service as unit: run-p1806-i2106.service
 Both lines go to **stderr**. Auto-generated unit names are unique per
 invocation, so the role does not pass `--unit` and parses the timer name out of
 stderr instead of constructing it.
+
+## Ubuntu 26.04
+
+Checked 2026-12-29 on Ubuntu 26.04.1 with nftables 1.1.6-1:
+
+- The role applies cleanly and a second run changes nothing.
+- `ufw.service` is enabled and active on a stock install while `ufw status`
+  says `inactive`. `ENABLED=no` in `/etc/ufw/ufw.conf` is the reliable signal.
+- Upgrading the `nftables` package runs `try-restart` on the unit. With the
+  shipped `ExecStop` that flushes every table, including fail2ban's bans.
+  `nftables_override_execstop: true` avoids this.

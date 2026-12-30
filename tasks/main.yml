@@ -64,15 +64,28 @@
 - name: Collect the service facts
   ansible.builtin.service_facts:
 
+# Ubuntu enables ufw.service even though the firewall itself is off, so for ufw
+# the unit state proves nothing. ENABLED in ufw.conf is what `ufw enable` sets.
+# ufw counts as off only on an explicit "no"; anything else is a conflict.
+- name: Read the ufw configuration
+  ansible.builtin.slurp:
+    src: /etc/ufw/ufw.conf
+  register: nftables_ufw_conf
+  failed_when: false
+  when: "'ufw' in nftables_conflicting_services"
+
 - name: Detect conflicting firewall managers
   ansible.builtin.set_fact:
     nftables_conflicts: "{{ nftables_conflicts | default([]) + [item] }}"
   loop: "{{ nftables_conflicting_services }}"
   vars:
     unit: "{{ ansible_facts['services'][item ~ '.service'] | default({}) }}"
-  when: >-
-    unit.state | default('') == 'running'
-    or unit.status | default('') is match('enabled')
+    ufw_is_off: >-
+      {{ item == 'ufw' and nftables_ufw_conf.content is defined
+         and nftables_ufw_conf.content | b64decode is search('(?im)^\s*ENABLED=["\']?no["\']?\s*$') }}
+  when:
+    - unit.state | default('') == 'running' or unit.status | default('') is match('enabled')
+    - not ufw_is_off | bool
 
 - name: Fail when another firewall manager owns this host
   ansible.builtin.fail:
