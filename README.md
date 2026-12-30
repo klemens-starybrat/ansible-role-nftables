@@ -211,6 +211,8 @@ with `port` (required, may be a range string such as `"9000-9010"`), `saddr`
 (optional, a single address/prefix or a list, rendered as an anonymous set) and
 `comment` (optional, attached to the rule and visible in `nft list ruleset`).
 Mixed v4 and v6 sources in one entry are split into separate rules automatically.
+An empty `saddr` fails the role before it changes anything: omit `saddr` to accept
+any source, or drop the entry to keep the port closed.
 **The default keeps port 22 open**; emptying this list on a host you reach over
 SSH is how you find out whether the deadman switch works.
 

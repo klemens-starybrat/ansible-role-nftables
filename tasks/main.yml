@@ -61,6 +61,18 @@
       in lexicographic order; use the NN-name.nft convention.
   loop: "{{ nftables_fragments.keys() | list }}"
 
+# An empty saddr is usually an inventory lookup that matched nothing. Opening
+# the port to everyone or silently closing it would both be wrong guesses.
+- name: Assert that no port allow has an empty saddr
+  ansible.builtin.assert:
+    that:
+      - item is not mapping or item.saddr is not defined or item.saddr | default([], true) | length > 0
+    fail_msg: >-
+      The allow entry for port {{ item.port | default('(unset)') if item is mapping else item }}
+      has an empty saddr. Omit saddr to accept any source, or remove the entry
+      to keep the port closed.
+  loop: "{{ nftables_input_allow_tcp + nftables_input_allow_udp }}"
+
 - name: Collect the service facts
   ansible.builtin.service_facts:
 
