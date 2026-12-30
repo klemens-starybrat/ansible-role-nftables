@@ -64,7 +64,7 @@ table {{ nftables_table_family }} {{ nftables_table_name }} {
         {% set v4 = sources | reject('search', ':') | list %}
         {% set v6 = sources | select('search', ':') | list %}
         {% set note = ' comment "' ~ rule.comment ~ '"' if rule.comment is defined else '' %}
-        {% if sources | length == 0 %}
+        {% if rule.saddr is not defined %}
         {{ proto }} dport {{ rule.port }} {{ counter }}accept{{ note }}
         {% endif %}
         {% if v4 | length > 0 %}
