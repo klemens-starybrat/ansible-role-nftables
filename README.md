@@ -161,8 +161,8 @@ are doing.** Blanket-dropping ICMPv6 kills neighbour discovery, router
 solicitation and advertisement, and MLD, which takes IPv6 down entirely; dropping
 `packet-too-big` breaks path MTU discovery on both families, producing the
 classic "connects fine, then hangs on a large transfer" failure. What is accepted
-is narrow: neighbour discovery and MLD from link-local sources only, the error
-types, and rate-limited echo requests.
+is narrow: neighbour discovery sent on the same link (hop limit 255), MLD from
+link-local sources only, the error types, and rate-limited echo requests.
 
 ```yaml
 nftables_counters: true
