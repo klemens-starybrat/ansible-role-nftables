@@ -42,8 +42,10 @@ table {{ nftables_table_family }} {{ nftables_table_name }} {
         {% if nftables_allow_icmp | bool %}
 
         # Neighbour discovery. Dropping these breaks IPv6 outright: no address
-        # resolution, no router discovery, no SLAAC.
-        ip6 saddr fe80::/10 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, nd-redirect } {{ counter }}accept
+        # resolution, no router discovery, no SLAAC. Not limited to link-local
+        # sources: a gateway with a global address answers from that address.
+        # A hop limit of 255 proves the packet was sent on this link.
+        ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, nd-redirect } {{ counter }}accept
         # MLD, needed for multicast group membership including NDP's own.
         ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } {{ counter }}accept
         # Error types. packet-too-big in particular is PMTUD; dropping it gives
