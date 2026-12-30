@@ -66,6 +66,7 @@
 
 # Ubuntu enables ufw.service even though the firewall itself is off, so for ufw
 # the unit state proves nothing. ENABLED in ufw.conf is what `ufw enable` sets.
+# ufw counts as off only on an explicit "no"; anything else is a conflict.
 - name: Read the ufw configuration
   ansible.builtin.slurp:
     src: /etc/ufw/ufw.conf
@@ -81,7 +82,7 @@
     unit: "{{ ansible_facts['services'][item ~ '.service'] | default({}) }}"
     ufw_is_off: >-
       {{ item == 'ufw' and nftables_ufw_conf.content is defined
-         and nftables_ufw_conf.content | b64decode is not search('(?im)^\s*ENABLED=yes') }}
+         and nftables_ufw_conf.content | b64decode is search('(?im)^\s*ENABLED=["\']?no["\']?\s*$') }}
   when:
     - unit.state | default('') == 'running' or unit.status | default('') is match('enabled')
     - not ufw_is_off | bool

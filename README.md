@@ -27,7 +27,7 @@ another distribution is a matter of adding a vars file, not editing tasks.
 No other firewall manager may own the host. The role refuses to run if `ufw` or
 `firewalld` is enabled or active, and it will not disable them for you. Ubuntu
 installs `ufw` and enables its unit while the firewall itself is off, so `ufw`
-only counts when `/etc/ufw/ufw.conf` says `ENABLED=yes`.
+is ignored when `/etc/ufw/ufw.conf` says `ENABLED=no`.
 
 Out-of-band changes made with `nft` directly are **not** detected. File state is
 the source of truth, and the kernel's normalised output can never be diffed
