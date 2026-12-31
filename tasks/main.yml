@@ -262,6 +262,23 @@
           {{ nftables_execstop_added is changed or nftables_execstop_removed is changed }}
       when: nftables_manage_service | bool
 
+    # If an earlier run was cut off before disarming the deadman, the table is
+    # gone while the unit is still active and the files are unchanged, so nothing
+    # above would load it again.
+    - name: Check that the managed table is loaded
+      ansible.builtin.command:
+        argv:
+          - "{{ nftables_nft_bin }}"
+          - list
+          - table
+          - "{{ nftables_table_family }}"
+          - "{{ nftables_table_name }}"
+      register: nftables_table_loaded
+      changed_when: nftables_table_loaded.rc != 0
+      failed_when: false
+      when: nftables_manage_service | bool
+      notify: Reload nftables
+
     - name: Apply pending ruleset changes now, not at the end of the play
       ansible.builtin.meta: flush_handlers
 
