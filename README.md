@@ -31,7 +31,9 @@ is ignored when `/etc/ufw/ufw.conf` says `ENABLED=no`.
 
 Out-of-band changes made with `nft` directly are **not** detected. File state is
 the source of truth, and the kernel's normalised output can never be diffed
-reliably against the input text. Such changes survive until the next converge.
+reliably against the input text. Such changes survive until the next reload. The
+one exception is the managed table itself: if it is missing, the role loads it
+again.
 
 ## Role Variables
 
@@ -273,7 +275,8 @@ nftables_ruleset_src: ~
 Path to a literal ruleset file to install verbatim instead of rendering a
 template — no Jinja, no base rules, your file is the whole ruleset. It is still
 validated with `nft -c -f` before installation, and it is on you to include the
-delete-then-create idiom (see below) rather than `flush ruleset`. Mutually
+delete-then-create idiom (see below) rather than `flush ruleset`. It has to
+define the managed table, or the role reloads it on every run. Mutually
 exclusive with `nftables_ruleset_template`; setting both is an assertion error.
 
 ### Safety
@@ -363,6 +366,9 @@ config, because `nft -c -f` parses the `include` at validation time; the deadman
 is armed before the service is started or reloaded; handlers are flushed inside
 that window rather than at the end of the play; and the timer is disarmed only
 after `wait_for_connection` confirms the host answered.
+
+If a run is cut off before that, the timer removes the table and leaves the host
+unfiltered. Run the role again to load it.
 
 ## Dependencies
 
