@@ -140,7 +140,7 @@ With a `table ip decoy` present, applying and re-applying a ruleset that uses
 the three-line idiom left `decoy` intact and did not duplicate any rule in the
 managed table. This is the property the whole design depends on.
 
-## `systemd-run` output format
+## `systemd-run` unit names
 
 ```
 $ systemd-run --on-active=180 /usr/sbin/nft delete table inet filter
@@ -148,9 +148,10 @@ Running timer as unit: run-p1806-i2106.timer
 Will run service as unit: run-p1806-i2106.service
 ```
 
-Both lines go to **stderr**. Auto-generated unit names are unique per
-invocation, so the role does not pass `--unit` and parses the timer name out of
-stderr instead of constructing it.
+Auto-generated unit names are unique per invocation, so a later run can't tell
+which timer an interrupted one left behind. The role therefore passes
+`--unit=nftables-deadman`, so that it can find and stop that timer, and
+`--collect`, so that the name can be used again after a failure.
 
 ## Ubuntu 26.04
 
