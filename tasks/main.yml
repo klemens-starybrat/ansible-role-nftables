@@ -194,12 +194,26 @@
 
 - name: Apply the ruleset inside the deadman window
   block:
+    # A run that was cut off leaves its timer pending, and that timer would
+    # delete the table after this run has finished.
+    - name: Stop a deadman left over from an interrupted run
+      ansible.builtin.command:
+        argv: [systemctl, stop, nftables-deadman.timer]
+      register: nftables_deadman_leftover
+      changed_when: false
+      # 5 means that there is no such unit, which is the normal case.
+      failed_when: nftables_deadman_leftover.rc not in [0, 5]
+      when: nftables_deadman_enabled | bool or nftables_manage_service | bool
+
     # nft has no confirm-or-revert. Schedule the undo before the lockout is
     # possible, scoped to the managed table so nothing else can be damaged.
     - name: Arm the deadman switch
       ansible.builtin.command:
         argv:
           - systemd-run
+          - --unit=nftables-deadman
+          # Unload the unit even if it failed, so that the name can be used again.
+          - --collect
           - "--on-active={{ nftables_deadman_delay }}"
           - "{{ nftables_nft_bin }}"
           - delete
@@ -209,12 +223,6 @@
       register: nftables_deadman
       when: nftables_deadman_enabled | bool
       changed_when: false  # armed and disarmed within this play; no lasting state
-
-    # systemd-run names the transient unit itself and reports it on stderr.
-    - name: Note the deadman timer unit
-      ansible.builtin.set_fact:
-        nftables_deadman_timer: "{{ nftables_deadman.stderr | regex_search('run-[0-9a-z-]+[.]timer') }}"
-      when: nftables_deadman.stderr is defined
 
     - name: Create the service drop-in directory
       ansible.builtin.file:
@@ -289,9 +297,9 @@
       when: not ansible_check_mode
 
   always:
+    # Fails if the timer is gone, because then it has deleted the table.
     - name: Disarm the deadman switch
-      ansible.builtin.systemd_service:
-        name: "{{ nftables_deadman_timer }}"
-        state: stopped
-      when: nftables_deadman_timer | default('', true) | length > 0
+      ansible.builtin.command:
+        argv: [systemctl, stop, nftables-deadman.timer]
+      when: nftables_deadman.rc | default(1) == 0
       changed_when: false
