@@ -367,7 +367,8 @@ alone. Because the file is self-contained in this way, the service is always
 flushes the ruleset first nor duplicates rules on a second application.
 
 Ordering during a converge is deliberate: fragments are written before the main
-config, because `nft -c -f` parses the `include` at validation time; the deadman
+config, because `nft -c -f` parses the `include` at validation time, and if it
+rejects the result, the previous fragments are put back; the deadman
 is armed before the service is started or reloaded; handlers are flushed inside
 that window rather than at the end of the play; and the timer is disarmed only
 after `wait_for_connection` confirms the host answered.
