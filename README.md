@@ -125,7 +125,12 @@ new package repository, mail relay, NTP source and monitoring endpoint becomes a
 firewall change — in exchange for very little security benefit against an
 attacker who already has code execution on the box. Set it to `drop` only if you
 are prepared to maintain the allow list, which you will have to supply yourself
-as a fragment or a replacement ruleset.
+as a replacement ruleset: fragments only reach the input chain. The shipped output
+chain accepts nothing but loopback and replies, so `drop` also blocks the neighbour
+discovery this host sends, and with it all IPv6.
+Do not start with `drop` on a host that has no firewall yet: its kernel does not
+track the SSH connection Ansible is using, so the replies are dropped and the run
+hangs. Apply the role once with `accept` first.
 
 ```yaml
 nftables_manage_forward: false
@@ -262,11 +267,11 @@ directory.
 nftables_ruleset_template: nftables.conf.j2
 ```
 
-Template used to generate the ruleset. Because `template:` already searches the
-calling playbook's `templates/` directory first, you can replace the shipped
-ruleset wholesale by putting your own `nftables.conf.j2` there, with no change
-to this variable. Point it at a different filename if you would rather be
-explicit. Mutually exclusive with `nftables_ruleset_src`.
+Template used to generate the ruleset. To replace the shipped ruleset wholesale,
+put your own template in the calling playbook's `templates/` directory and set
+this variable to its filename. Do not call it `nftables.conf.j2`: Ansible
+searches the role's own `templates/` first, so the shipped template would win.
+Mutually exclusive with `nftables_ruleset_src`.
 
 ```yaml
 nftables_ruleset_src: ~
