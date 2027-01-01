@@ -27,9 +27,11 @@ provisioner:
     ssh_connection:
       pipelining: true
       # Give up on a connection that the firewall has cut off, instead of hanging.
+      # A keepalive can also revive such a connection, which would hide the
+      # problem, so none is sent before the deadman has fired.
       ssh_args: >-
         -o ControlMaster=auto -o ControlPersist=60s
-        -o ServerAliveInterval=15 -o ServerAliveCountMax=20
+        -o ServerAliveInterval=300 -o ServerAliveCountMax=2
   inventory:
     group_vars:
       all:

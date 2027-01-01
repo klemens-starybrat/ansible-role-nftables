@@ -91,3 +91,42 @@
         probes:
           - tcp/192.0.2.1/22=reached
           - tcp/192.0.2.1/80=dropped
+
+# A host that never had a firewall does not track Ansible's own connection. The
+# files are written first, because checking them makes the kernel track packets
+# for a moment, and that would hide the problem now and then.
+- name: Verify that a dropping output policy does not cut Ansible off
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    nftables_output_policy: drop
+  tasks:
+    - name: Write the ruleset without loading it
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_manage_service: false
+
+    - name: Stop the service, which also flushes every table
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: stopped
+
+    - name: Forget all tracked connections
+      ansible.builtin.command: modprobe --remove nft_ct nf_conntrack
+      register: modprobe
+      changed_when: true
+      until: modprobe.rc == 0  # the kernel frees a flushed table a little later
+      retries: 5
+      delay: 1
+
+    - name: Load the ruleset
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+    - name: Assert that the ruleset is loaded
+      ansible.builtin.command: nft list chain inet filter output
+      register: output_chain
+      changed_when: false
+      failed_when: "'policy drop' not in output_chain.stdout"

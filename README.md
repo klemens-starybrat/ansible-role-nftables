@@ -126,11 +126,8 @@ firewall change — in exchange for very little security benefit against an
 attacker who already has code execution on the box. Set it to `drop` only if you
 are prepared to maintain the allow list, which you will have to supply yourself
 as a replacement ruleset: fragments only reach the input chain. The shipped output
-chain accepts nothing but loopback and replies, so `drop` also blocks the neighbour
-discovery this host sends, and with it all IPv6.
-Do not start with `drop` on a host that has no firewall yet: its kernel does not
-track the SSH connection Ansible is using, so the replies are dropped and the run
-hangs. Apply the role once with `accept` first.
+chain then lets out loopback traffic, packets of existing connections and, unless
+`nftables_allow_icmp` is off, the neighbour discovery IPv6 depends on.
 
 ```yaml
 nftables_manage_forward: false
@@ -433,7 +430,7 @@ full run.
 | `replacement` | `nftables_ruleset_src` and a custom `nftables_ruleset_template` |
 | `unmanaged` | `nftables_manage_service: false` |
 | `guards` | Everything the role refuses, and that a refusal changes nothing |
-| `deadman` | A leftover timer, a missing table and a real lockout |
+| `deadman` | A leftover timer, a missing table, a real lockout, and a dropping output policy on a fresh host |
 
 The scenarios share the two VMs, which the `default` scenario creates and destroys.
 The images are cached in `~/.cache/ansible-role-nftables`. To boot another image,

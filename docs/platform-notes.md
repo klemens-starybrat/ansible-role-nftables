@@ -168,15 +168,20 @@ Checked 2026-12-29 on Ubuntu 26.04.1 with nftables 1.1.6-1:
 ## A dropping output policy cuts off IPv6
 
 Conntrack marks neighbour discovery `untracked`, so the output chain's
-`ct state established,related` does not match it. With
-`nftables_output_policy: drop` the host can neither ask for its neighbours'
-addresses nor answer for its own, and IPv6 fails with "No route to host".
+`ct state established,related` does not match it. Unless it is accepted by type,
+a host that drops output can neither ask for its neighbours' addresses nor answer
+for its own, and IPv6 fails with "No route to host".
 IPv4 is not affected, because ARP does not pass an `inet` table.
 
 It can also cut off the run that applies it. Connection tracking starts only when
 the first ruleset that uses `ct` is loaded. On a fresh host the next packet of
-Ansible's SSH connection is a reply, which counts as `new` and is dropped. With
-the shipped ruleset the deadman then removed the table, the role found it missing
-and loaded it again without a timer, and the run hung.
+Ansible's SSH connection is a reply, which counts as `new` and is dropped. Hence
+the rule that accepts TCP packets with ACK but without SYN, and the check that the
+deadman is still armed before the role loads a missing table again.
+
+It does not happen on every fresh host. Loading a ruleset that had been checked
+with `nft -c` moments before got through, while loading it after removing the
+`nf_conntrack` module did not. Presumably the check also turns tracking on for a
+moment, and a packet seen then is enough.
 
 Checked 2027-01-01 on Debian 13.8 and, for the SSH connection, Ubuntu 26.04.1.

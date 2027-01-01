@@ -2,6 +2,7 @@
 nftables_table_name: edge
 nftables_hook_priority: 5
 nftables_input_policy: accept
+nftables_output_policy: drop
 nftables_manage_forward: true
 nftables_forward_policy: accept
 nftables_log_prefix: "edge-drop: "
