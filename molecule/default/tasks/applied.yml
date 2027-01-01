@@ -1,0 +1,49 @@
+---
+- name: Read the file modes
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  register: modes
+  loop:
+    - {path: /etc/nftables.conf, mode: "0600"}
+    - {path: /etc/nftables.d, mode: "0750"}
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Assert that only root can read the ruleset
+  ansible.builtin.assert:
+    that:
+      - item.stat.mode == item.item.mode
+      - item.stat.pw_name == 'root'
+      - item.stat.gr_name == 'root'
+  loop: "{{ modes.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+
+- name: Check that the service is enabled and active
+  ansible.builtin.systemd_service:
+    name: nftables
+  register: service
+  failed_when: service.status.ActiveState != 'active' or service.status.UnitFileState != 'enabled'
+
+- name: List the tables
+  ansible.builtin.command: nft list tables
+  register: tables
+  changed_when: false
+
+# The decoy proves that the role touches no table but its own.
+- name: Assert that the managed table is the only addition
+  ansible.builtin.assert:
+    that: tables.stdout_lines | sort == expected | sort
+  vars:
+    expected: "{{ ['table inet filter'] + (['table ip decoy'] if decoy_expected | default(true) else []) }}"
+
+- name: Verify the loaded ruleset
+  ansible.builtin.include_tasks: ../../resources/tasks/ruleset.yml
+  vars:
+    expected_ruleset: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/files/expected.nft') }}"
+
+- name: Check for a deadman that is still armed
+  ansible.builtin.systemd_service:
+    name: nftables-deadman.timer
+  register: deadman
+  failed_when: deadman.status.ActiveState != 'inactive'

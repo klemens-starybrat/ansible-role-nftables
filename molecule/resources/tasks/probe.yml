@@ -1,0 +1,5 @@
+---
+- name: Probe the host from the peer
+  ansible.builtin.command:
+    argv: "{{ ['ip', 'netns', 'exec', 'peer', 'probe'] + probes }}"
+  changed_when: false

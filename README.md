@@ -410,6 +410,34 @@ None.
             ip saddr @admins tcp dport 9443 counter accept comment "admin console"
 ```
 
+## Testing
+
+The Molecule scenarios boot Debian 13 and Ubuntu 26.04 cloud images in QEMU and
+run every test on both. Containers would not do: the tests reboot, load kernel
+rulesets and lock Ansible out on purpose.
+
+```
+molecule test --all                 # everything
+molecule test -s guards             # one scenario
+```
+
+The controller needs Molecule, `qemu-system-x86_64`, `qemu-img` and an SSH client.
+KVM is used when available. Without it, allow about an hour and a quarter for a
+full run.
+
+| Scenario | What it covers |
+| --- | --- |
+| `default` | Fresh install, the base ruleset, traffic, IPv6 neighbour discovery, other tables, reloads, check mode, reboot |
+| `custom` | Ports, sources, sets, fragments, policies, the forward chain and the `ExecStop` override, then taking them back |
+| `replacement` | `nftables_ruleset_src` and a custom `nftables_ruleset_template` |
+| `unmanaged` | `nftables_manage_service: false` |
+| `guards` | Everything the role refuses, and that a refusal changes nothing |
+| `deadman` | A leftover timer, a missing table and a real lockout |
+
+The scenarios share the two VMs, which the `default` scenario creates and destroys.
+The images are cached in `~/.cache/ansible-role-nftables`. To boot another image,
+put its path in `MOLECULE_IMAGE_DEBIAN13` or `MOLECULE_IMAGE_UBUNTU2604`.
+
 ## License
 
 MIT

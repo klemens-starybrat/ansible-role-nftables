@@ -1,0 +1,29 @@
+---
+- name: Verify the replacement rulesets
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Assert that the file was installed verbatim
+      ansible.builtin.slurp:
+        src: /etc/nftables.conf
+      register: installed
+      failed_when: installed.content | b64decode != lookup('ansible.builtin.file', 'own.nft', rstrip=false)
+
+    - name: Assert that the file is the whole ruleset
+      ansible.builtin.command: nft list chains
+      register: chains
+      changed_when: false
+      failed_when: chains.stdout | regex_findall('chain (\\w+)') != ['own_file']
+
+    - name: Apply the role with a template of another name
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_ruleset_template: own.nft.j2
+
+    - name: Assert that the template is the whole ruleset
+      ansible.builtin.command: nft list chains
+      register: chains
+      changed_when: false
+      failed_when: chains.stdout | regex_findall('chain (\\w+)') != ['own_template']

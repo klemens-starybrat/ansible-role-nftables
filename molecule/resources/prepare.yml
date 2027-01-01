@@ -1,0 +1,11 @@
+---
+- name: Prepare the VMs
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Reset the VM
+      ansible.builtin.include_tasks: tasks/reset.yml
+
+    - name: Set up the peer
+      ansible.builtin.include_tasks: tasks/peer.yml

@@ -1,0 +1,25 @@
+table inet filter {
+	chain input {
+		type filter hook input priority filter - 10; policy drop;
+		ct state established,related counter accept
+		ct state invalid counter drop
+		iif "lo" counter accept
+		iif != "lo" ip daddr 127.0.0.0/8 counter drop
+		iif != "lo" ip6 daddr ::1 counter drop
+		ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } counter accept
+		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } counter accept
+		icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } counter accept
+		icmp type { destination-unreachable, time-exceeded, parameter-problem } counter accept
+		icmpv6 type echo-request limit rate 10/second burst 5 packets counter accept
+		icmp type echo-request limit rate 10/second burst 5 packets counter accept
+		tcp dport 22 counter accept
+		limit rate 5/minute burst 5 packets counter log prefix "nft-in-drop: "
+		counter drop
+	}
+
+	chain output {
+		type filter hook output priority filter - 10; policy accept;
+		ct state established,related counter accept
+		oif "lo" counter accept
+	}
+}

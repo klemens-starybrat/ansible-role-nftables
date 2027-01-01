@@ -1,0 +1,76 @@
+---
+- name: Verify that the refusals changed nothing
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Look for files of the role
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: leftover
+      failed_when: leftover.stat.exists
+      loop: [/etc/nftables.conf, /etc/nftables.d]
+
+- name: Verify what the role accepts
+  hosts: all
+  become: true
+  tasks:
+    - name: Switch ufw off, with quotes
+      ansible.builtin.copy:
+        content: "ENABLED=\"no\"\n"
+        dest: /etc/ufw/ufw.conf
+        mode: "0644"
+
+    # firewalld is still enabled.
+    - name: Apply the role despite the conflict
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_fail_on_conflict: false
+
+    - name: Assert that only firewalld counted as a conflict
+      ansible.builtin.assert:
+        that: nftables_conflicts | unique == ['firewalld']
+
+    - name: Remove the firewalld stand-in
+      ansible.builtin.systemd_service:
+        name: firewalld
+        enabled: false
+
+- name: Verify that an invalid ruleset is never installed
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the ruleset in place
+      ansible.builtin.stat:
+        path: /etc/nftables.conf
+      register: before
+
+    - name: Try a fragment that nft rejects
+      ansible.builtin.include_tasks: tasks/refused.yml
+      vars:
+        case:
+          name: a reference to a set that does not exist
+          fragments: {10-typo.nft: "ip saddr @nosuchset accept\n"}
+          tcp: [22, 443]
+          reason: failed to validate
+
+    - name: Read the ruleset again
+      ansible.builtin.stat:
+        path: /etc/nftables.conf
+      register: after
+
+    - name: Assert that the ruleset is unchanged
+      ansible.builtin.assert:
+        that: after.stat.checksum == before.stat.checksum
+
+    - name: Assert that the host is still protected
+      ansible.builtin.include_tasks: ../resources/tasks/probe.yml
+      vars:
+        probes:
+          - tcp/192.0.2.1/22=reached
+          - tcp/192.0.2.1/443=dropped
+
+    - name: Apply the role with the fragment corrected
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"

@@ -1,0 +1,41 @@
+---
+- name: Reset the VMs and set up the peer
+  ansible.builtin.import_playbook: ../resources/prepare.yml
+
+# Stand-ins, because the role only looks at the units and at ufw.conf. Ubuntu
+# ships the real ufw.
+- name: Install other firewall managers
+  hosts: all
+  become: true
+  tasks:
+    - name: Create the units
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/{{ item }}.service
+        mode: "0644"
+        content: |
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/bin/true
+          [Install]
+          WantedBy=multi-user.target
+      loop: "{{ ['firewalld'] + (['ufw'] if ansible_facts['distribution'] == 'Debian' else []) }}"
+
+    - name: Enable ufw the way Ubuntu does
+      ansible.builtin.systemd_service:
+        name: ufw
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Create the ufw configuration directory
+      ansible.builtin.file:
+        path: /etc/ufw
+        state: directory
+        mode: "0755"
+
+    - name: Switch ufw itself off
+      ansible.builtin.copy:
+        content: "ENABLED=no\n"
+        dest: /etc/ufw/ufw.conf
+        mode: "0644"

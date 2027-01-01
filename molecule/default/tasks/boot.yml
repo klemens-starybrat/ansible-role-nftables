@@ -1,0 +1,58 @@
+---
+- name: Boot the VM
+  vars:
+    vm_dir: "{{ run_dir }}/{{ vm.name }}"
+    image: >-
+      {{ lookup('env', 'MOLECULE_IMAGE_' ~ vm.name | upper)
+         | default(image_dir ~ '/' ~ vm.image_url | basename, true) }}
+  block:
+    - name: Create the cloud-init seed directory
+      ansible.builtin.file:
+        path: "{{ vm_dir }}/seed"
+        state: directory
+        mode: "0700"
+
+    - name: Write the cloud-init metadata
+      ansible.builtin.copy:
+        dest: "{{ vm_dir }}/seed/meta-data"
+        content: "{{ {'instance-id': vm.name, 'local-hostname': vm.name} | to_nice_yaml }}"
+        mode: "0600"
+
+    - name: Write the cloud-init user data
+      ansible.builtin.template:
+        src: user-data.j2
+        dest: "{{ vm_dir }}/seed/user-data"
+        mode: "0600"
+
+    - name: Create the disk as an overlay on the image
+      ansible.builtin.command:
+        argv: [qemu-img, create, -q, -f, qcow2, -F, qcow2, -b, "{{ image }}", "{{ vm_dir }}/disk.qcow2", 10G]
+      changed_when: true
+
+    # KVM when there is any, emulation otherwise.
+    - name: Start QEMU
+      ansible.builtin.command:
+        argv:
+          - qemu-system-x86_64
+          - -machine
+          - accel=kvm:tcg
+          - -cpu
+          - max
+          - -smp
+          - "2"
+          - -m
+          - "1536"
+          - -drive
+          - "file={{ vm_dir }}/disk.qcow2,if=virtio,cache=unsafe"
+          - -drive
+          - "if=virtio,readonly=on,format=raw,file.driver=vvfat,file.dir={{ vm_dir }}/seed,file.label=cidata"
+          - -nic
+          - "user,model=virtio,hostfwd=tcp:127.0.0.1:{{ vm.ssh_port }}-:22"
+          - -display
+          - none
+          - -serial
+          - "file:{{ vm_dir }}/console.log"
+          - -pidfile
+          - "{{ vm_dir }}/pid"
+          - -daemonize
+      changed_when: true

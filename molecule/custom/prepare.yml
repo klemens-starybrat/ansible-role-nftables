@@ -1,0 +1,20 @@
+---
+- name: Reset the VMs and set up the peer
+  ansible.builtin.import_playbook: ../resources/prepare.yml
+
+- name: Leave a fragment that the role does not manage
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Create the fragment directory
+      ansible.builtin.file:
+        path: /etc/nftables.d
+        state: directory
+        mode: "0755"
+
+    - name: Create the fragment
+      ansible.builtin.copy:
+        content: "tcp dport 7777 accept\n"
+        dest: /etc/nftables.d/99-stray.nft
+        mode: "0644"

@@ -1,0 +1,3 @@
+---
+- name: Reset the VMs and set up the peer
+  ansible.builtin.import_playbook: ../resources/prepare.yml

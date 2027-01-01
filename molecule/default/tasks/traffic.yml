@@ -1,0 +1,38 @@
+---
+- name: Probe the ports
+  ansible.builtin.include_tasks: ../../resources/tasks/probe.yml
+  vars:
+    probes:
+      - tcp/192.0.2.1/22=reached
+      - tcp/2001:db8::1/22=reached
+      - tcp/192.0.2.1/80=dropped
+      - tcp/2001:db8::1/80=dropped
+      - udp/192.0.2.1/53=dropped
+
+- name: Forget the IPv6 neighbours
+  ansible.builtin.command: "{{ item }}"
+  changed_when: true
+  loop:
+    - ip -6 neigh flush dev mol0
+    - ip -n peer -6 neigh flush dev eth0
+
+# The peer answers neighbour solicitations from its global address, as some
+# gateways do. Accepting only link-local sources would cut off IPv6 here.
+- name: Ping in both directions
+  ansible.builtin.command: "{{ item }}"
+  changed_when: false
+  loop:
+    - ping -c 1 -W 10 192.0.2.2
+    - ping -c 1 -W 10 2001:db8::2
+    - ip netns exec peer ping -c 1 -W 10 192.0.2.1
+    - ip netns exec peer ping -c 1 -W 10 2001:db8::1
+
+- name: Assert that neighbour discovery found the peer
+  ansible.builtin.command: ip -6 neigh show 2001:db8::2 dev mol0
+  register: neighbour
+  changed_when: false
+  failed_when: "'lladdr' not in neighbour.stdout"
+
+- name: Assert that a dropped packet was logged
+  ansible.builtin.command: journalctl --dmesg --boot --grep 'nft-in-drop:.*IN=mol0.*DPT=(80|53) '
+  changed_when: false

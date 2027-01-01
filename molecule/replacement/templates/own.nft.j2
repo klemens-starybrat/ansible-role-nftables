@@ -1,0 +1,8 @@
+#!/usr/sbin/nft -f
+table {{ nftables_table_family }} {{ nftables_table_name }}
+delete table {{ nftables_table_family }} {{ nftables_table_name }}
+table {{ nftables_table_family }} {{ nftables_table_name }} {
+    chain own_template {
+        tcp dport 22 accept
+    }
+}

@@ -1,0 +1,84 @@
+---
+- name: Create the test VMs
+  hosts: localhost
+  gather_facts: false
+  vars:
+    run_dir: "{{ molecule_ephemeral_directory }}/vms"
+    image_dir: "{{ lookup('env', 'HOME') }}/.cache/ansible-role-nftables"
+    # Behind a proxy the VMs need it too, for apt. 10.0.2.2 is the controller as
+    # QEMU's user networking shows it to the guest.
+    proxy: "{{ lookup('env', 'https_proxy') | regex_replace('127\\.0\\.0\\.1|localhost', '10.0.2.2') }}"
+    proxy_ca: "{{ lookup('env', 'SSL_CERT_FILE') }}"
+  tasks:
+    - name: Create the working directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "{{ image_dir }}"
+        - "{{ run_dir }}"
+
+    - name: Check which VMs are already running
+      ansible.builtin.command:
+        argv: [pgrep, --pidfile, "{{ run_dir }}/{{ item.name }}/pid", --full, qemu-system]
+      loop: "{{ molecule_yml.platforms }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: running
+      changed_when: false
+      failed_when: false
+
+    # The checksum makes this fetch a new image when the distribution publishes one.
+    - name: Download the cloud images
+      ansible.builtin.get_url:
+        url: "{{ item.image_url }}"
+        dest: "{{ image_dir }}/{{ item.image_url | basename }}"
+        checksum: "{{ item.image_checksum }}"
+        mode: "0600"
+        timeout: 60
+      loop: "{{ molecule_yml.platforms }}"
+      loop_control:
+        label: "{{ item.name }}"
+        index_var: index
+      when:
+        - running.results[index].rc != 0
+        - not lookup('env', 'MOLECULE_IMAGE_' ~ item.name | upper)
+
+    - name: Generate the SSH key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -f, "{{ run_dir }}/id_ed25519"]
+        creates: "{{ run_dir }}/id_ed25519"
+
+    - name: Boot the VMs
+      ansible.builtin.include_tasks: tasks/boot.yml
+      loop: "{{ molecule_yml.platforms }}"
+      loop_control:
+        loop_var: vm
+        label: "{{ vm.name }}"
+        index_var: index
+      when: running.results[index].rc != 0
+
+    - name: Write the connection details for Molecule
+      ansible.builtin.copy:
+        dest: "{{ molecule_instance_config }}"
+        mode: "0600"
+        content: |
+          {% for vm in molecule_yml.platforms %}
+          - instance: {{ vm.name }}
+            address: 127.0.0.1
+            port: {{ vm.ssh_port }}
+            user: molecule
+            identity_file: {{ run_dir }}/id_ed25519
+          {% endfor %}
+
+    - name: Wait for SSH
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item.ssh_port }}"
+        search_regex: OpenSSH
+        connect_timeout: 10
+        timeout: 900
+      loop: "{{ molecule_yml.platforms }}"
+      loop_control:
+        label: "{{ item.name }}"
