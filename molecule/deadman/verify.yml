@@ -46,6 +46,41 @@
       changed_when: false
       failed_when: tables.stdout | length > 0
 
+    - name: Create the directory for timer settings
+      ansible.builtin.file:
+        path: /etc/systemd/system/nftables-deadman.timer.d
+        state: directory
+        mode: "0755"
+
+    - name: Make the timer precise, because systemd may otherwise delay it by a minute
+      ansible.builtin.copy:
+        content: "[Timer]\nAccuracySec=100ms\n"
+        dest: /etc/systemd/system/nftables-deadman.timer.d/accuracy.conf
+        mode: "0644"
+
+    - name: Let the deadman fire before the ruleset is applied
+      block:
+        - name: Apply the role with a deadman that fires at once
+          ansible.builtin.include_role:
+            name: "{{ role_under_test }}"
+          vars:
+            nftables_deadman_delay: 1
+
+        - name: Fail if the role went on
+          ansible.builtin.fail:
+            msg: The role succeeded.
+      rescue:
+        - name: Assert that the role did not load the ruleset again
+          ansible.builtin.command: nft list tables
+          register: tables
+          changed_when: false
+          failed_when: tables.stdout | length > 0
+
+    - name: Remove the timer setting
+      ansible.builtin.file:
+        path: /etc/systemd/system/nftables-deadman.timer.d
+        state: absent
+
     - name: Apply the role with SSH allowed
       ansible.builtin.include_role:
         name: "{{ role_under_test }}"

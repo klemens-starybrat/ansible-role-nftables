@@ -337,6 +337,15 @@
       when: nftables_manage_service | bool
       notify: Reload nftables
 
+    # Applying a ruleset can block the connection until the deadman has fired.
+    # Then the table is missing because it locked Ansible out, and loading it
+    # again with no timer left would lock Ansible out for good.
+    - name: Check that the deadman is still armed
+      ansible.builtin.command:
+        argv: [systemctl, is-active, nftables-deadman.timer]
+      when: nftables_deadman.rc | default(1) == 0
+      changed_when: false
+
     - name: Apply pending ruleset changes now, not at the end of the play
       ansible.builtin.meta: flush_handlers
 
