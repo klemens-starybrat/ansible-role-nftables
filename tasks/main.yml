@@ -21,7 +21,7 @@
 - name: Assert that the platform is supported
   ansible.builtin.assert:
     that:
-      - nftables_vars_file | length > 0
+      - nftables_vars_file | default('', true) | length > 0
     fail_msg: >-
       No platform variable file for {{ ansible_facts['distribution'] }}
       {{ ansible_facts['distribution_major_version'] }}. Supporting a new
