@@ -36,6 +36,22 @@
           - udp/2001:db8::1/51820@2001:db8::2=dropped
           - udp/2001:db8::1/51820@2001:db8::3=reached
 
+    - name: Forget the IPv6 neighbours
+      ansible.builtin.command: ip -6 neigh flush dev mol0
+      changed_when: true
+
+    # The output policy drops the ping itself, but not the question who has the
+    # peer's address. Only an answer puts a lladdr in the neighbour table.
+    - name: Ping the peer
+      ansible.builtin.command: ping -c 1 -W 5 2001:db8::2
+      register: ping
+      changed_when: false
+      failed_when: ping.rc == 0
+
+    - name: Assert that new connections are blocked
+      ansible.builtin.command: probe tcp/192.0.2.2/80=dropped
+      changed_when: false
+
     - name: Ban an address without a reload
       ansible.builtin.command: nft add element inet edge banned { 192.0.2.2 }
       changed_when: true
@@ -55,28 +71,6 @@
     - name: Assert that the overridden ExecStop kept the ruleset
       ansible.builtin.command: nft list table inet edge
       changed_when: false
-
-# Not part of the converge: on a host that tracks no connections yet, this policy
-# drops the replies on the SSH connection that applies it.
-- name: Verify a dropping output policy
-  hosts: all
-  gather_facts: false
-  vars_files: vars/custom.yml
-  tasks:
-    - name: Apply the role with a dropping output policy
-      ansible.builtin.include_role:
-        name: "{{ role_under_test }}"
-      vars:
-        nftables_output_policy: drop
-
-    - name: Assert that new connections are blocked
-      ansible.builtin.command: probe tcp/192.0.2.2/80=dropped
-      changed_when: false
-
-    - name: Assert that replies are not
-      ansible.builtin.include_tasks: ../resources/tasks/probe.yml
-      vars:
-        probes: [tcp/192.0.2.1/443=reached]
 
 - name: Verify that settings can be taken back
   hosts: all

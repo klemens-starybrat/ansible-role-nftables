@@ -15,9 +15,9 @@
       delegate_to: localhost
       run_once: true
 
-    - name: Install the SSH server, and nftables for the leftover deadman
+    - name: Install the SSH server, and what the tests call before the role or besides it
       ansible.builtin.apt:
-        name: [nftables, openssh-server]
+        name: [conntrack, nftables, openssh-server]
 
     - name: Create the SSH directory
       ansible.builtin.file:

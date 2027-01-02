@@ -25,6 +25,9 @@
         name: "{{ role_under_test }}"
       vars:
         nftables_fail_on_conflict: false
+        nftables_fragments:
+          10-web.nft: "tcp dport 8080 counter accept\n"
+          20-old.nft: "tcp dport 8081 counter accept\n"
 
     - name: Assert that only firewalld counted as a conflict
       ansible.builtin.assert:
@@ -43,12 +46,19 @@
         path: /etc/nftables.conf
       register: before
 
+    - name: Read the fragments in place
+      ansible.builtin.command: grep --recursive "" /etc/nftables.d
+      register: fragments_before
+      changed_when: false
+
     - name: Try a fragment that nft rejects
       ansible.builtin.include_tasks: tasks/refused.yml
       vars:
         case:
-          name: a reference to a set that does not exist
-          fragments: {10-typo.nft: "ip saddr @nosuchset accept\n"}
+          name: a changed fragment that refers to a missing set, a new one and a removed one
+          fragments:
+            10-web.nft: "ip saddr @nosuchset accept\n"
+            30-new.nft: "tcp dport 8082 counter accept\n"
           tcp: [22, 443]
           reason: failed to validate
 
@@ -57,9 +67,22 @@
         path: /etc/nftables.conf
       register: after
 
-    - name: Assert that the ruleset is unchanged
+    - name: Read the fragments again
+      ansible.builtin.command: grep --recursive "" /etc/nftables.d
+      register: fragments_after
+      changed_when: false
+
+    - name: Assert that the ruleset and its fragments are unchanged
       ansible.builtin.assert:
-        that: after.stat.checksum == before.stat.checksum
+        that:
+          - after.stat.checksum == before.stat.checksum
+          - fragments_after.stdout_lines | sort == fragments_before.stdout_lines | sort
+
+    # What a reboot would do.
+    - name: Load the ruleset from disk
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: reloaded
 
     - name: Assert that the host is still protected
       ansible.builtin.include_tasks: ../resources/tasks/probe.yml

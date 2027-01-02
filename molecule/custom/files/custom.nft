@@ -38,9 +38,12 @@ table inet edge {
 	}
 
 	chain output {
-		type filter hook output priority filter + 5; policy accept;
+		type filter hook output priority filter + 5; policy drop;
 		ct state established,related counter accept
 		oif "lo" counter accept
+		tcp flags & (syn | ack) == ack counter accept
+		ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept
+		icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } counter accept
 	}
 
 	chain forward {

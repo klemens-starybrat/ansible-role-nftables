@@ -90,6 +90,17 @@ table {{ nftables_table_family }} {{ nftables_table_name }} {
 
         ct state established,related {{ counter }}accept
         oif lo {{ counter }}accept
+        {% if nftables_output_policy == 'drop' %}
+
+        # Connections older than this ruleset, such as the one Ansible is using,
+        # are not tracked yet. Without SYN a packet cannot open a new one.
+        tcp flags & (syn | ack) == ack {{ counter }}accept
+        {% if nftables_allow_icmp | bool %}
+        # Neighbour discovery and MLD are never tracked, and IPv6 needs both.
+        ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } {{ counter }}accept
+        icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } {{ counter }}accept
+        {% endif %}
+        {% endif %}
     }
     {% if nftables_manage_forward | bool %}
 

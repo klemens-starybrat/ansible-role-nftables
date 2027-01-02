@@ -134,64 +134,110 @@
     group: root
     mode: "0750"
 
-- name: Render the ruleset fragments
-  ansible.builtin.copy:
-    content: "{{ item.value }}"
-    dest: "{{ nftables_include_dir }}/{{ item.key }}"
-    owner: root
-    group: root
-    mode: "0640"
-  loop: "{{ nftables_fragments | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"
-  notify: Reload nftables
-
-# A fragment dropped from nftables_fragments would otherwise stay on disk and
-# keep being included forever.
-- name: Find the fragments currently on disk
-  ansible.builtin.find:
-    paths: "{{ nftables_include_dir }}"
-    patterns: "*.nft"
-    file_type: file
-  register: nftables_present_fragments
-  when: nftables_purge_unmanaged_fragments | bool
-  check_mode: false
-
-- name: Purge unmanaged fragments
+# The fragments have to be in place before nft can check them. If it rejects
+# them, the old ruleset would include them at the next boot and fail to load.
+- name: Remove a copy of the fragments left over from an interrupted run
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ nftables_include_dir }}.rollback"
     state: absent
-  loop: >-
-    {{ nftables_present_fragments.files | default([]) | map(attribute='path') | list }}
-  loop_control:
-    label: "{{ item | basename }}"
-  when:
-    - nftables_purge_unmanaged_fragments | bool
-    - item | basename not in nftables_fragments
-  notify: Reload nftables
 
-# Fragments must already be on disk: nft -c parses the include glob.
-- name: Render the ruleset
-  ansible.builtin.template:
-    src: "{{ nftables_ruleset_template }}"
-    dest: "{{ nftables_conf_path }}"
-    owner: root
-    group: root
-    mode: "0600"
-    validate: "{{ nftables_nft_bin }} -c -f %s"
-  when: not nftables_ruleset_src
-  notify: Reload nftables
-
-- name: Install the operator-supplied ruleset
+- name: Copy the fragments in place
   ansible.builtin.copy:
-    src: "{{ nftables_ruleset_src }}"
-    dest: "{{ nftables_conf_path }}"
-    owner: root
-    group: root
-    mode: "0600"
-    validate: "{{ nftables_nft_bin }} -c -f %s"
-  when: nftables_ruleset_src | default('', true) | length > 0
-  notify: Reload nftables
+    src: "{{ nftables_include_dir }}/"
+    dest: "{{ nftables_include_dir }}.rollback/"
+    remote_src: true
+    mode: preserve
+    directory_mode: "0750"
+  changed_when: false  # removed again below; no lasting state
+  when: not ansible_check_mode
+
+- name: Install the fragments and the ruleset, or neither
+  block:
+    - name: Render the ruleset fragments
+      ansible.builtin.copy:
+        content: "{{ item.value }}"
+        dest: "{{ nftables_include_dir }}/{{ item.key }}"
+        owner: root
+        group: root
+        mode: "0640"
+      loop: "{{ nftables_fragments | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      notify: Reload nftables
+
+    # A fragment dropped from nftables_fragments would otherwise stay on disk and
+    # keep being included forever.
+    - name: Find the fragments currently on disk
+      ansible.builtin.find:
+        paths: "{{ nftables_include_dir }}"
+        patterns: "*.nft"
+        file_type: file
+      register: nftables_present_fragments
+      when: nftables_purge_unmanaged_fragments | bool
+      check_mode: false
+
+    - name: Purge unmanaged fragments
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ nftables_present_fragments.files | default([]) | map(attribute='path') | list }}
+      loop_control:
+        label: "{{ item | basename }}"
+      when:
+        - nftables_purge_unmanaged_fragments | bool
+        - item | basename not in nftables_fragments
+      notify: Reload nftables
+
+    # Fragments must already be on disk: nft -c parses the include glob.
+    - name: Render the ruleset
+      ansible.builtin.template:
+        src: "{{ nftables_ruleset_template }}"
+        dest: "{{ nftables_conf_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+        validate: "{{ nftables_nft_bin }} -c -f %s"
+      when: not nftables_ruleset_src
+      notify: Reload nftables
+
+    - name: Install the operator-supplied ruleset
+      ansible.builtin.copy:
+        src: "{{ nftables_ruleset_src }}"
+        dest: "{{ nftables_conf_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+        validate: "{{ nftables_nft_bin }} -c -f %s"
+      when: nftables_ruleset_src | default('', true) | length > 0
+      notify: Reload nftables
+
+  rescue:
+    - name: Remove the rejected fragments
+      ansible.builtin.file:
+        path: "{{ nftables_include_dir }}"
+        state: absent
+      when: not ansible_check_mode
+
+    - name: Restore the previous fragments
+      ansible.builtin.copy:
+        src: "{{ nftables_include_dir }}.rollback/"
+        dest: "{{ nftables_include_dir }}/"
+        remote_src: true
+        mode: preserve
+        directory_mode: "0750"
+      when: not ansible_check_mode
+
+    - name: Fail with the original error
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg }}"
+
+  always:
+    - name: Remove the copy of the fragments
+      ansible.builtin.file:
+        path: "{{ nftables_include_dir }}.rollback"
+        state: absent
+      changed_when: false
 
 - name: Apply the ruleset inside the deadman window
   block:
@@ -292,6 +338,15 @@
       failed_when: false
       when: nftables_manage_service | bool
       notify: Reload nftables
+
+    # Applying a ruleset can block the connection until the deadman has fired.
+    # Then the table is missing because it locked Ansible out, and loading it
+    # again with no timer left would lock Ansible out for good.
+    - name: Check that the deadman is still armed
+      ansible.builtin.command:
+        argv: [systemctl, is-active, nftables-deadman.timer]
+      when: nftables_deadman.rc | default(1) == 0
+      changed_when: false
 
     - name: Apply pending ruleset changes now, not at the end of the play
       ansible.builtin.meta: flush_handlers
