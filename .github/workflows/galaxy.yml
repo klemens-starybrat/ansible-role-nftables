@@ -1,0 +1,16 @@
+---
+name: Galaxy
+on:
+  # Publishing a GitHub release with a new tag also pushes the tag.
+  push:
+    tags:
+      - '*'
+  # Repeats the import, for example after an outage of Galaxy.
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    uses: klemens-starybrat/ansible-role-ci/.github/workflows/galaxy.yml@e0d69c0ece08533b43b2904d71cc243bd89fb8a3
+    secrets:
+      galaxy_api_key: ${{ secrets.GALAXY_API_KEY }}
