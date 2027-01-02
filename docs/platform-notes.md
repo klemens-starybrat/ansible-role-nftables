@@ -13,7 +13,7 @@ if any of these versions move.
 | `nft --version` | v1.1.3 (Commodore Bullmoose #4) |
 | systemd | 257 (257.13-1~deb13u1) |
 
-Observed 2026-09-15. The Molecule scenarios also pass on Debian 13.8 with kernel
+Observed 2026-09-15. The tests also passed on a Debian 13.8 VM with kernel
 6.12.123+deb13-cloud-amd64 and the same systemd (2027-01-01).
 
 ## 1. `include` of a glob that matches zero files
@@ -180,3 +180,11 @@ the shipped ruleset the deadman then removed the table, the role found it missin
 and loaded it again without a timer, and the run hung.
 
 Checked 2027-01-01 on Debian 13.8 and, for the SSH connection, Ubuntu 26.04.1.
+
+## Timers can fire up to a minute late
+
+systemd groups timers to save wakeups, and `AccuracySec` allows a delay of up to
+one minute by default. A deadman set to 45 seconds fired after 83, on both
+platforms at the same moment. The role therefore sets `AccuracySec=100ms`.
+
+Checked 2027-01-02 in containers with systemd 257 and 259.
