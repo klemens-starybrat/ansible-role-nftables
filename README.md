@@ -420,8 +420,7 @@ molecule test -s guards             # one scenario
 ```
 
 The controller needs Molecule, `qemu-system-x86_64`, `qemu-img` and an SSH client.
-KVM is used when available. Without it, allow about an hour and a quarter for a
-full run.
+KVM is used when available. Without it, allow about two hours for a full run.
 
 | Scenario | What it covers |
 | --- | --- |
