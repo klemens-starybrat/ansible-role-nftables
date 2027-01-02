@@ -1,10 +1,9 @@
 ---
-- name: Reset the VMs and set up the peer
+- name: Set up the peer
   ansible.builtin.import_playbook: ../resources/prepare.yml
 
 - name: Leave a fragment that the role does not manage
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Create the fragment directory

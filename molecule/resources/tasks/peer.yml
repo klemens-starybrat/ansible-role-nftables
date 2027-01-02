@@ -1,5 +1,5 @@
 ---
-# A second host on the same link, as a network namespace inside the VM. Its
+# A second host on the same link, as a network namespace inside the container. Its
 # traffic enters through a real interface, so it passes the input chain.
 - name: Remove an earlier peer
   ansible.builtin.command: ip netns delete peer

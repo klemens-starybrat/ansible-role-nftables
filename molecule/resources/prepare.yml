@@ -1,11 +1,11 @@
 ---
-- name: Prepare the VMs
+- name: Prepare the containers
   hosts: all
-  become: true
   gather_facts: false
   tasks:
-    - name: Reset the VM
-      ansible.builtin.include_tasks: tasks/reset.yml
+    - name: Update the apt cache
+      ansible.builtin.apt:
+        update_cache: true
 
     - name: Set up the peer
       ansible.builtin.include_tasks: tasks/peer.yml

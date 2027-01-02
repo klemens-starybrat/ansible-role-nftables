@@ -1,7 +1,6 @@
 ---
 - name: Verify that only files were written
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Assert that the ruleset on disk is valid

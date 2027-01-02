@@ -13,6 +13,5 @@
   environment:
     ANSIBLE_FORCE_COLOR: "false"
   delegate_to: localhost
-  become: false
   register: check_mode_run
   changed_when: false

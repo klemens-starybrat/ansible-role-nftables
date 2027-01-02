@@ -1,7 +1,6 @@
 ---
 - name: Converge
   hosts: all
-  become: true
   tasks:
     - name: Apply the role without touching the service
       ansible.builtin.include_role:

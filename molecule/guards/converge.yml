@@ -1,7 +1,6 @@
 ---
 - name: Give the role input that it has to refuse
   hosts: all
-  become: true
   tasks:
     - name: Try an unsupported distribution
       ansible.builtin.include_tasks: tasks/refused.yml

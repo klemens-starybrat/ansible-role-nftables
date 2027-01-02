@@ -1,3 +1,32 @@
 ---
-- name: Reset the VMs and set up the peer
+- name: Set up the peer
   ansible.builtin.import_playbook: ../resources/prepare.yml
+
+- name: Let Ansible connect over SSH, so that it can be locked out
+  hosts: all
+  gather_facts: false
+  vars:
+    key: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/id_ed25519"
+  tasks:
+    - name: Generate the key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -f, "{{ key }}"]
+        creates: "{{ key }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Install the SSH server
+      ansible.builtin.apt:
+        name: openssh-server
+
+    - name: Create the SSH directory
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        mode: "0700"
+
+    - name: Authorize the key
+      ansible.builtin.copy:
+        src: "{{ key }}.pub"
+        dest: /root/.ssh/authorized_keys
+        mode: "0600"
