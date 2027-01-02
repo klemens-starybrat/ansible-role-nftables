@@ -15,9 +15,9 @@
       delegate_to: localhost
       run_once: true
 
-    - name: Install the SSH server
+    - name: Install the SSH server, and nftables for the leftover deadman
       ansible.builtin.apt:
-        name: openssh-server
+        name: [nftables, openssh-server]
 
     - name: Create the SSH directory
       ansible.builtin.file:
@@ -30,3 +30,9 @@
         src: "{{ key }}.pub"
         dest: /root/.ssh/authorized_keys
         mode: "0600"
+
+    # The image does not let packages start their services.
+    - name: Start the SSH server
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: started
