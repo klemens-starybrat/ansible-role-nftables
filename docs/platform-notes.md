@@ -184,7 +184,11 @@ with `nft -c` moments before got through, while loading it after removing the
 `nf_conntrack` module did not. Presumably the check also turns tracking on for a
 moment, and a packet seen then is enough.
 
+In a container, flushing the tables and then running `conntrack --flush` has the
+same effect as removing the module.
+
 Checked 2027-01-01 on Debian 13.8 and, for the SSH connection, Ubuntu 26.04.1.
+The container was checked 2027-01-02.
 
 ## Timers can fire up to a minute late
 
