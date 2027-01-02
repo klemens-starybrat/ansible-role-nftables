@@ -1,0 +1,12 @@
+---
+# Compares whole rulesets, so a rule that is missing, extra or out of order fails.
+- name: List the managed table without counter values
+  ansible.builtin.command: nft --stateless list table {{ managed_table | default('inet filter') }}
+  register: loaded
+  changed_when: false
+
+- name: Assert that the loaded ruleset is the expected one
+  ansible.builtin.assert:
+    that: loaded.stdout | trim == expected_ruleset | trim
+    fail_msg: "{{ loaded.stdout }}"
+    quiet: true

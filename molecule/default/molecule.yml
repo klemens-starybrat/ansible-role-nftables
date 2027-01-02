@@ -1,0 +1,45 @@
+---
+# Shared by all scenarios, the others have a symlink to this file.
+driver:
+  name: docker
+platforms:
+  - &platform
+    name: nftables-${MOLECULE_SCENARIO_NAME}-trixie
+    image: debian:trixie
+    dockerfile: ../resources/Dockerfile.j2
+    # Recent systemd needs cgroup v2, so mount it if the host still uses v1.
+    command: >-
+      sh -c '[ -f /sys/fs/cgroup/cgroup.controllers ] ||
+      { umount -R /sys/fs/cgroup; mount -t cgroup2 cgroup2 /sys/fs/cgroup; };
+      exec /sbin/init'
+    override_command: true
+    privileged: true
+    cgroupns_mode: private
+    # Docker turns IPv6 off in containers that have no IPv6 network.
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "0"
+    tmpfs:
+      - /run
+      - /tmp
+  - <<: *platform
+    name: nftables-${MOLECULE_SCENARIO_NAME}-resolute
+    image: ubuntu:26.04
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        role_under_test: ${MOLECULE_PROJECT_DIRECTORY}
+        resources: ${MOLECULE_PROJECT_DIRECTORY}/molecule/resources
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - destroy

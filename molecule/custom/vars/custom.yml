@@ -1,0 +1,46 @@
+---
+nftables_table_name: edge
+nftables_hook_priority: 5
+nftables_input_policy: accept
+nftables_manage_forward: true
+nftables_forward_policy: accept
+nftables_log_prefix: "edge-drop: "
+nftables_log_rate: 30/minute
+nftables_override_execstop: true
+
+nftables_input_allow_tcp:
+  - 22
+  - port: 443
+    comment: https
+  - port: "9000-9010"
+  - port: 5432
+    saddr:
+      - 192.0.2.2/32
+      - 2001:db8::2
+    comment: postgres
+  - port: 6379
+    saddr: 192.0.2.3
+
+nftables_input_allow_udp:
+  - 53
+  - port: 51820
+    saddr: 2001:db8::3
+    comment: wireguard
+
+nftables_sets:
+  admins:
+    type: ipv4_addr
+    flags: interval
+    elements:
+      - 192.0.2.3/32
+  banned:
+    type: ipv4_addr
+    flags: [timeout]
+    timeout: 1h
+
+# Listed out of order: the file names decide.
+nftables_fragments:
+  20-admins.nft: |
+    ip saddr @admins tcp dport 9443 counter accept comment "admin console"
+  10-banned.nft: |
+    ip saddr @banned counter drop

@@ -1,0 +1,44 @@
+---
+- name: Give the role input that it has to refuse
+  hosts: all
+  tasks:
+    - name: Try an unsupported distribution
+      ansible.builtin.include_tasks: tasks/refused.yml
+      vars:
+        ansible_facts: {distribution: Fedora, distribution_major_version: "43", os_family: RedHat}
+        case: {name: Fedora, reason: No platform variable file for Fedora 43}
+
+    - name: Try an unsupported release
+      ansible.builtin.include_tasks: tasks/refused.yml
+      vars:
+        __nftables_supported_versions: ["1"]
+        case: {name: a release the role does not list, reason: is not among the releases}
+
+    - name: Try bad variables
+      ansible.builtin.include_tasks: tasks/refused.yml
+      loop:
+        - {name: a fragment without .nft, fragments: {10-web.conf: ""}, reason: not a bare filename}
+        - {name: a fragment with a path, fragments: {../10-web.nft: ""}, reason: not a bare filename}
+        - {name: two ruleset sources, src: a.nft, template: b.j2, reason: mutually exclusive}
+        - {name: an empty saddr list, tcp: [22, {port: 5432, saddr: []}], reason: port 5432 has an empty saddr}
+        - {name: an empty saddr string, tcp: [22, {port: 5432, saddr: ""}], reason: port 5432 has an empty saddr}
+        - {name: a null saddr for UDP, udp: [{port: 53, saddr: ~}], reason: port 53 has an empty saddr}
+      loop_control:
+        loop_var: case
+        label: "{{ case.name }}"
+
+    - name: Try a firewall manager that is active
+      ansible.builtin.include_tasks: tasks/ufw.yml
+      loop: ["ENABLED=yes", 'ENABLED="yes"', "LOGLEVEL=low"]
+      loop_control:
+        loop_var: ufw_conf
+
+    - name: Enable firewalld
+      ansible.builtin.systemd_service:
+        name: firewalld
+        enabled: true
+
+    - name: Try a firewall manager that is enabled but not running
+      ansible.builtin.include_tasks: tasks/refused.yml
+      vars:
+        case: {name: firewalld, reason: firewalld is enabled or active}

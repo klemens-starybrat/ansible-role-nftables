@@ -1,0 +1,28 @@
+---
+- name: Forget the conflicts found in the previous case
+  ansible.builtin.set_fact:
+    nftables_conflicts: []
+
+- name: "Expect a refusal: {{ case.name }}"
+  block:
+    - name: Apply the role
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_fragments: "{{ case.fragments | default({}) }}"
+        nftables_input_allow_tcp: "{{ case.tcp | default([22]) }}"
+        nftables_input_allow_udp: "{{ case.udp | default([]) }}"
+        nftables_ruleset_src: "{{ case.src | default(none) }}"
+        nftables_ruleset_template: "{{ case.template | default('nftables.conf.j2') }}"
+
+    - name: Fail if the role accepted it
+      ansible.builtin.fail:
+        msg: The role succeeded.
+  rescue:
+    - name: Assert that the role gave the right reason
+      ansible.builtin.assert:
+        that: reason is search(case.reason)
+        fail_msg: "{{ reason }}"
+      vars:
+        results: "{{ ansible_failed_result.results | default([ansible_failed_result]) }}"
+        reason: "{{ results | map(attribute='msg') | join(' ') }}"

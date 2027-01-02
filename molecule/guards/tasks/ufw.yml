@@ -1,0 +1,12 @@
+---
+- name: Write the ufw configuration
+  ansible.builtin.copy:
+    content: "{{ ufw_conf }}\n"
+    dest: /etc/ufw/ufw.conf
+    mode: "0644"
+  changed_when: false  # the idempotence check is about the role
+
+- name: Try the role
+  ansible.builtin.include_tasks: refused.yml
+  vars:
+    case: {name: "ufw with {{ ufw_conf }}", reason: "ufw.* is enabled or active"}

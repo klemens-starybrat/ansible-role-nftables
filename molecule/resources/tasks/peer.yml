@@ -1,0 +1,29 @@
+---
+# A second host on the same link, as a network namespace inside the container. Its
+# traffic enters through a real interface, so it passes the input chain.
+- name: Remove an earlier peer
+  ansible.builtin.command: ip netns delete peer
+  changed_when: true
+  failed_when: false
+
+- name: Set up the peer
+  ansible.builtin.command: "{{ item }}"
+  changed_when: true
+  loop:
+    - ip netns add peer
+    - ip link add mol0 type veth peer name eth0 netns peer
+    - ip address add 192.0.2.1/24 dev mol0
+    - ip address add 2001:db8::1/64 dev mol0 nodad
+    - ip link set mol0 up
+    - ip -n peer address add 192.0.2.2/24 dev eth0
+    - ip -n peer address add 192.0.2.3/24 dev eth0
+    - ip -n peer address add 2001:db8::2/64 dev eth0 nodad
+    - ip -n peer address add 2001:db8::3/64 dev eth0 nodad
+    - ip -n peer link set lo up
+    - ip -n peer link set eth0 up
+
+- name: Install the probe
+  ansible.builtin.copy:
+    src: "{{ resources }}/probe.py"
+    dest: /usr/local/bin/probe
+    mode: "0755"

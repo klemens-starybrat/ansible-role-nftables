@@ -1,0 +1,17 @@
+table inet edge {
+	chain input {
+		type filter hook input priority filter - 10; policy drop;
+		ct state established,related accept
+		iif "lo" accept
+		iif != "lo" ip daddr 127.0.0.0/8 drop
+		iif != "lo" ip6 daddr ::1 drop
+		tcp dport 22 accept
+		drop
+	}
+
+	chain output {
+		type filter hook output priority filter - 10; policy accept;
+		ct state established,related accept
+		oif "lo" accept
+	}
+}

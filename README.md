@@ -125,7 +125,12 @@ new package repository, mail relay, NTP source and monitoring endpoint becomes a
 firewall change — in exchange for very little security benefit against an
 attacker who already has code execution on the box. Set it to `drop` only if you
 are prepared to maintain the allow list, which you will have to supply yourself
-as a fragment or a replacement ruleset.
+as a replacement ruleset: fragments only reach the input chain. The shipped output
+chain accepts nothing but loopback and replies, so `drop` also blocks the neighbour
+discovery this host sends, and with it all IPv6.
+Do not start with `drop` on a host that has no firewall yet: its kernel does not
+track the SSH connection Ansible is using, so the replies are dropped and the run
+hangs. Apply the role once with `accept` first.
 
 ```yaml
 nftables_manage_forward: false
@@ -262,11 +267,11 @@ directory.
 nftables_ruleset_template: nftables.conf.j2
 ```
 
-Template used to generate the ruleset. Because `template:` already searches the
-calling playbook's `templates/` directory first, you can replace the shipped
-ruleset wholesale by putting your own `nftables.conf.j2` there, with no change
-to this variable. Point it at a different filename if you would rather be
-explicit. Mutually exclusive with `nftables_ruleset_src`.
+Template used to generate the ruleset. To replace the shipped ruleset wholesale,
+put your own template in the calling playbook's `templates/` directory and set
+this variable to its filename. Do not call it `nftables.conf.j2`: Ansible
+searches the role's own `templates/` first, so the shipped template would win.
+Mutually exclusive with `nftables_ruleset_src`.
 
 ```yaml
 nftables_ruleset_src: ~
@@ -404,6 +409,36 @@ None.
           10-admins.nft: |
             ip saddr @admins tcp dport 9443 counter accept comment "admin console"
 ```
+
+## Testing
+
+The Molecule scenarios run the role on Debian 13 and Ubuntu 26.04 in Docker
+containers with systemd. They need Docker, an SSH client and rsync:
+
+```sh
+pip install -r https://raw.githubusercontent.com/klemens-starybrat/ansible-role-ci/main/requirements.txt
+molecule test --all                 # everything
+molecule test -s guards             # one scenario
+```
+
+GitHub Actions runs them for every pull request, using the workflow from
+[ansible-role-ci](https://github.com/klemens-starybrat/ansible-role-ci).
+
+| Scenario | What it covers |
+| --- | --- |
+| `default` | Fresh install, the base ruleset, traffic, IPv6 neighbour discovery, other tables, reloads, check mode, restart |
+| `custom` | Ports, sources, sets, fragments, policies, the forward chain and the `ExecStop` override, then taking them back |
+| `replacement` | `nftables_ruleset_src` and a custom `nftables_ruleset_template` |
+| `unmanaged` | `nftables_manage_service: false` |
+| `guards` | Everything the role refuses, and that a refusal changes nothing |
+| `deadman` | A leftover timer, a missing table and a real lockout |
+
+The containers are privileged, because systemd and nft need it. Each has its own
+network namespace, so the rulesets do not affect the host.
+
+Containers use the kernel of the host they run on, and restarting one is not a
+real boot. Before a release, also apply the role to a VM of each platform and
+reboot it.
 
 ## License
 

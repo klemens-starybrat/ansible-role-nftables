@@ -1,0 +1,58 @@
+---
+- name: Verify the deadman
+  hosts: all
+  vars_files: ../resources/vars/ssh.yml
+  gather_facts: false
+  tasks:
+    - name: Assert that the leftover timer was stopped
+      ansible.builtin.systemd_service:
+        name: nftables-deadman.timer
+      register: deadman
+      failed_when: deadman.status.ActiveState != 'inactive'
+
+    - name: Delete the table, as a deadman that fired would
+      ansible.builtin.command: nft delete table inet filter
+      changed_when: true
+
+    - name: Apply the role again
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+    - name: Assert that the table is back
+      ansible.builtin.command: nft list chain inet filter input
+      changed_when: false
+
+    - name: Lock Ansible out
+      block:
+        - name: Apply the role with the SSH port closed
+          ansible.builtin.include_role:
+            name: "{{ role_under_test }}"
+          vars:
+            nftables_input_allow_tcp: []
+            nftables_deadman_delay: 45
+
+        - name: Fail if the lockout went unnoticed
+          ansible.builtin.fail:
+            msg: The role succeeded.
+      rescue:
+        - name: Assert that the role noticed that the deadman had fired
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Disarm the deadman switch'
+            fail_msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result }}"
+
+    - name: Assert that the host is reachable because the table is gone
+      ansible.builtin.command: nft list tables
+      register: tables
+      changed_when: false
+      failed_when: tables.stdout | length > 0
+
+    - name: Apply the role with SSH allowed
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+    - name: Assert that the host is protected again
+      ansible.builtin.include_tasks: ../resources/tasks/probe.yml
+      vars:
+        probes:
+          - tcp/192.0.2.1/22=reached
+          - tcp/192.0.2.1/80=dropped

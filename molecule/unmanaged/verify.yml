@@ -1,0 +1,20 @@
+---
+- name: Verify that only files were written
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert that the ruleset on disk is valid
+      ansible.builtin.command: nft --check --file /etc/nftables.conf
+      changed_when: false
+
+    - name: Assert that nothing was loaded
+      ansible.builtin.command: nft list ruleset
+      register: ruleset
+      changed_when: false
+      failed_when: ruleset.stdout | length > 0
+
+    - name: Assert that the service is still disabled and stopped
+      ansible.builtin.systemd_service:
+        name: nftables
+      register: service
+      failed_when: service.status.ActiveState != 'inactive' or service.status.UnitFileState != 'disabled'

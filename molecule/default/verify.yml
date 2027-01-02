@@ -1,0 +1,80 @@
+---
+- name: Verify the files, the service and the ruleset
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Verify the applied state
+      ansible.builtin.include_tasks: tasks/applied.yml
+
+    - name: Verify what gets through
+      ansible.builtin.include_tasks: tasks/traffic.yml
+
+    - name: Reload twice
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: reloaded
+      loop: [1, 2]
+
+    - name: Verify that reloading duplicated nothing
+      ansible.builtin.include_tasks: tasks/applied.yml
+
+- name: Verify check mode
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Run the role in check mode on a converged host
+      ansible.builtin.include_tasks: tasks/check_mode.yml
+
+    - name: Assert that nothing would change
+      ansible.builtin.assert:
+        that: check_mode_run.stdout is search('changed=0 ')
+        fail_msg: "{{ check_mode_run.stdout }}"
+
+    - name: Edit the ruleset by hand
+      ansible.builtin.lineinfile:
+        path: /etc/nftables.conf
+        line: "# edited by hand"
+
+    - name: Run the role in check mode on the edited host
+      ansible.builtin.include_tasks: tasks/check_mode.yml
+
+    - name: Assert that the diff shows the edit
+      ansible.builtin.assert:
+        that:
+          - check_mode_run.stdout is search('(?m)^-# edited by hand')
+          - check_mode_run.stdout is not search('changed=0 ')
+        fail_msg: "{{ check_mode_run.stdout }}"
+
+    - name: Repair the ruleset
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+- name: Verify persistence
+  hosts: all
+  gather_facts: false
+  tasks:
+    # Takes the loaded ruleset with it, like a reboot, so systemd has to load it
+    # again. What this can't show is a problem with the order of a real boot.
+    - name: Restart the container
+      ansible.builtin.command: docker restart {{ inventory_hostname }}
+      delegate_to: localhost
+      changed_when: true
+
+    - name: Wait until systemd has started everything
+      ansible.builtin.systemd_service:
+        name: multi-user.target
+      register: boot
+      until: boot.status.ActiveState | default('') == 'active'
+      retries: 30
+      delay: 1
+
+    - name: Set up the peer again
+      ansible.builtin.include_tasks: ../resources/tasks/peer.yml
+
+    - name: Verify the applied state after the restart
+      ansible.builtin.include_tasks: tasks/applied.yml
+      vars:
+        decoy_expected: false  # nobody made the decoy persistent
+
+    - name: Verify what gets through after the restart
+      ansible.builtin.include_tasks: tasks/traffic.yml

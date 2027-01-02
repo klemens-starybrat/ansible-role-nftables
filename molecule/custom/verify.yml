@@ -1,0 +1,129 @@
+---
+- name: Verify the customised ruleset
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Verify the loaded ruleset
+      ansible.builtin.include_tasks: ../resources/tasks/ruleset.yml
+      vars:
+        managed_table: inet edge
+        expected_ruleset: "{{ lookup('ansible.builtin.file', 'custom.nft') }}"
+
+    - name: Verify the fragment directory
+      ansible.builtin.command: ls /etc/nftables.d
+      register: fragments
+      changed_when: false
+      failed_when: fragments.stdout_lines != ['10-banned.nft', '20-admins.nft']
+
+    - name: Verify what gets through
+      ansible.builtin.include_tasks: ../resources/tasks/probe.yml
+      vars:
+        probes:
+          - tcp/192.0.2.1/443=reached
+          - tcp/192.0.2.1/9000=reached
+          - tcp/192.0.2.1/9010=reached
+          - tcp/192.0.2.1/9011=dropped
+          - tcp/192.0.2.1/7777=dropped
+          - tcp/192.0.2.1/5432@192.0.2.2=reached
+          - tcp/192.0.2.1/5432@192.0.2.3=dropped
+          - tcp/2001:db8::1/5432@2001:db8::2=reached
+          - tcp/2001:db8::1/5432@2001:db8::3=dropped
+          - tcp/192.0.2.1/6379@192.0.2.2=dropped
+          - tcp/192.0.2.1/6379@192.0.2.3=reached
+          - tcp/192.0.2.1/9443@192.0.2.2=dropped
+          - tcp/192.0.2.1/9443@192.0.2.3=reached
+          - udp/192.0.2.1/53=reached
+          - udp/2001:db8::1/51820@2001:db8::2=dropped
+          - udp/2001:db8::1/51820@2001:db8::3=reached
+
+    - name: Ban an address without a reload
+      ansible.builtin.command: nft add element inet edge banned { 192.0.2.2 }
+      changed_when: true
+
+    - name: Verify that the ban works
+      ansible.builtin.include_tasks: ../resources/tasks/probe.yml
+      vars:
+        probes:
+          - tcp/192.0.2.1/443@192.0.2.2=dropped
+          - tcp/192.0.2.1/443@192.0.2.3=reached
+
+    - name: Stop the service
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: stopped
+
+    - name: Assert that the overridden ExecStop kept the ruleset
+      ansible.builtin.command: nft list table inet edge
+      changed_when: false
+
+# Not part of the converge: on a host that tracks no connections yet, this policy
+# drops the replies on the SSH connection that applies it.
+- name: Verify a dropping output policy
+  hosts: all
+  gather_facts: false
+  vars_files: vars/custom.yml
+  tasks:
+    - name: Apply the role with a dropping output policy
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_output_policy: drop
+
+    - name: Assert that new connections are blocked
+      ansible.builtin.command: probe tcp/192.0.2.2/80=dropped
+      changed_when: false
+
+    - name: Assert that replies are not
+      ansible.builtin.include_tasks: ../resources/tasks/probe.yml
+      vars:
+        probes: [tcp/192.0.2.1/443=reached]
+
+- name: Verify that settings can be taken back
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Apply the role with the optional rules off and no fragments
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_table_name: edge
+        nftables_ct_invalid_drop: false
+        nftables_allow_icmp: false
+        nftables_counters: false
+        nftables_log_dropped: false
+
+    - name: Verify the loaded ruleset
+      ansible.builtin.include_tasks: ../resources/tasks/ruleset.yml
+      vars:
+        managed_table: inet edge
+        expected_ruleset: "{{ lookup('ansible.builtin.file', 'bare.nft') }}"
+
+    - name: Verify that the fragments are gone
+      ansible.builtin.command: ls -A /etc/nftables.d
+      register: fragments
+      changed_when: false
+      failed_when: fragments.stdout | length > 0
+
+    - name: Verify that systemd uses the shipped ExecStop again
+      ansible.builtin.systemd_service:
+        name: nftables
+      register: service
+      failed_when: "'flush ruleset' not in service.status.ExecStop"
+
+    - name: Add a fragment by hand
+      ansible.builtin.copy:
+        content: "tcp dport 7777 accept\n"
+        dest: /etc/nftables.d/99-stray.nft
+        mode: "0644"
+
+    - name: Apply the role without purging
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_table_name: edge
+        nftables_purge_unmanaged_fragments: false
+
+    - name: Verify that the fragment is loaded
+      ansible.builtin.include_tasks: ../resources/tasks/probe.yml
+      vars:
+        probes: [tcp/192.0.2.1/7777=reached]
