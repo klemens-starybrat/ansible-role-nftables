@@ -1,7 +1,6 @@
 ---
 - name: Verify the customised ruleset
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Verify the loaded ruleset
@@ -75,7 +74,6 @@
 
 - name: Verify that settings can be taken back
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Apply the role with the optional rules off and no fragments

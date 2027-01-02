@@ -33,6 +33,10 @@
   changed_when: false
   failed_when: "'lladdr' not in neighbour.stdout"
 
-- name: Assert that a dropped packet was logged
-  ansible.builtin.command: journalctl --dmesg --boot --grep 'nft-in-drop:.*IN=mol0.*DPT=(80|53) '
+# The kernel does not log for network namespaces unless the host allows it, so
+# look at the counter of the log rule instead of at the log.
+- name: Assert that the dropped packets reached the log rule
+  ansible.builtin.command: nft list chain inet filter input
+  register: chain
   changed_when: false
+  failed_when: chain.stdout is not search('counter packets [1-9][0-9]* bytes [0-9]+ log prefix "nft-in-drop')

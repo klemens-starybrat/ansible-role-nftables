@@ -1,14 +1,14 @@
 ---
 - name: Converge
   hosts: all
-  become: true
+  vars_files: ../resources/vars/ssh.yml
   tasks:
     # As if an earlier run had been cut off while its timer was pending.
     - name: Arm a deadman that nobody will disarm
       ansible.builtin.command: >-
         systemd-run --unit=nftables-deadman --collect --on-active=90
         /usr/sbin/nft delete table inet filter
-      changed_when: true
+      changed_when: false  # the role stops it again
 
     - name: Apply the role
       ansible.builtin.include_role:

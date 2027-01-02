@@ -410,30 +410,33 @@ None.
 
 ## Testing
 
-The Molecule scenarios boot Debian 13 and Ubuntu 26.04 cloud images in QEMU and
-run every test on both. Containers would not do: the tests reboot, load kernel
-rulesets and lock Ansible out on purpose.
+The Molecule scenarios run the role on Debian 13 and Ubuntu 26.04 in Docker
+containers with systemd. They need Docker, an SSH client and rsync:
 
-```
+```sh
+pip install -r https://raw.githubusercontent.com/klemens-starybrat/ansible-role-ci/main/requirements.txt
 molecule test --all                 # everything
 molecule test -s guards             # one scenario
 ```
 
-The controller needs Molecule, `qemu-system-x86_64`, `qemu-img` and an SSH client.
-KVM is used when available. Without it, allow about two hours for a full run.
+GitHub Actions runs them for every pull request, using the workflow from
+[ansible-role-ci](https://github.com/klemens-starybrat/ansible-role-ci).
 
 | Scenario | What it covers |
 | --- | --- |
-| `default` | Fresh install, the base ruleset, traffic, IPv6 neighbour discovery, other tables, reloads, check mode, reboot |
+| `default` | Fresh install, the base ruleset, traffic, IPv6 neighbour discovery, other tables, reloads, check mode, restart |
 | `custom` | Ports, sources, sets, fragments, policies, the forward chain and the `ExecStop` override, then taking them back |
 | `replacement` | `nftables_ruleset_src` and a custom `nftables_ruleset_template` |
 | `unmanaged` | `nftables_manage_service: false` |
 | `guards` | Everything the role refuses, and that a refusal changes nothing |
 | `deadman` | A leftover timer, a missing table, a real lockout, and a dropping output policy on a fresh host |
 
-The scenarios share the two VMs, which the `default` scenario creates and destroys.
-The images are cached in `~/.cache/ansible-role-nftables`. To boot another image,
-put its path in `MOLECULE_IMAGE_DEBIAN13` or `MOLECULE_IMAGE_UBUNTU2604`.
+The containers are privileged, because systemd and nft need it. Each has its own
+network namespace, so the rulesets do not affect the host.
+
+Containers use the kernel of the host they run on, and restarting one is not a
+real boot. Before a release, also apply the role to a VM of each platform and
+reboot it.
 
 ## License
 

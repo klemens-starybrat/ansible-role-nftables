@@ -1,7 +1,6 @@
 ---
 - name: Verify that the refusals changed nothing
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Look for files of the role
@@ -13,7 +12,6 @@
 
 - name: Verify what the role accepts
   hosts: all
-  become: true
   tasks:
     - name: Switch ufw off, with quotes
       ansible.builtin.copy:
@@ -42,7 +40,6 @@
 
 - name: Verify that an invalid ruleset is never installed
   hosts: all
-  become: true
   tasks:
     - name: Read the ruleset in place
       ansible.builtin.stat:

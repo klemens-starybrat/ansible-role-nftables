@@ -1,7 +1,1 @@
----
-scenario:
-  test_sequence:
-    - syntax
-    - prepare
-    - converge
-    - verify
+../default/molecule.yml

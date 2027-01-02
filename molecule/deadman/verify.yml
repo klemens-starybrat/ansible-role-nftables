@@ -1,7 +1,7 @@
 ---
 - name: Verify the deadman
   hosts: all
-  become: true
+  vars_files: ../resources/vars/ssh.yml
   gather_facts: false
   tasks:
     - name: Assert that the leftover timer was stopped
@@ -46,25 +46,13 @@
       changed_when: false
       failed_when: tables.stdout | length > 0
 
-    - name: Create the directory for timer settings
-      ansible.builtin.file:
-        path: /etc/systemd/system/nftables-deadman.timer.d
-        state: directory
-        mode: "0755"
-
-    - name: Make the timer precise, because systemd may otherwise delay it by a minute
-      ansible.builtin.copy:
-        content: "[Timer]\nAccuracySec=100ms\n"
-        dest: /etc/systemd/system/nftables-deadman.timer.d/accuracy.conf
-        mode: "0644"
-
     - name: Let the deadman fire before the ruleset is applied
       block:
         - name: Apply the role with a deadman that fires at once
           ansible.builtin.include_role:
             name: "{{ role_under_test }}"
           vars:
-            nftables_deadman_delay: 1
+            nftables_deadman_delay: 0
 
         - name: Fail if the role went on
           ansible.builtin.fail:
@@ -75,11 +63,6 @@
           register: tables
           changed_when: false
           failed_when: tables.stdout | length > 0
-
-    - name: Remove the timer setting
-      ansible.builtin.file:
-        path: /etc/systemd/system/nftables-deadman.timer.d
-        state: absent
 
     - name: Apply the role with SSH allowed
       ansible.builtin.include_role:
@@ -97,7 +80,7 @@
 # for a moment, and that would hide the problem now and then.
 - name: Verify that a dropping output policy does not cut Ansible off
   hosts: all
-  become: true
+  vars_files: ../resources/vars/ssh.yml
   gather_facts: false
   vars:
     nftables_output_policy: drop
@@ -114,12 +97,8 @@
         state: stopped
 
     - name: Forget all tracked connections
-      ansible.builtin.command: modprobe --remove nft_ct nf_conntrack
-      register: modprobe
+      ansible.builtin.command: conntrack --flush
       changed_when: true
-      until: modprobe.rc == 0  # the kernel frees a flushed table a little later
-      retries: 5
-      delay: 1
 
     - name: Load the ruleset
       ansible.builtin.include_role:

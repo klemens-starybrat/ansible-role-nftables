@@ -1,7 +1,6 @@
 ---
 - name: Verify the files, the service and the ruleset
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Verify the applied state
@@ -21,7 +20,6 @@
 
 - name: Verify check mode
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Run the role in check mode on a converged host
@@ -53,20 +51,30 @@
 
 - name: Verify persistence
   hosts: all
-  become: true
   gather_facts: false
   tasks:
-    - name: Reboot
-      ansible.builtin.reboot:
-        reboot_timeout: 900
+    # Takes the loaded ruleset with it, like a reboot, so systemd has to load it
+    # again. What this can't show is a problem with the order of a real boot.
+    - name: Restart the container
+      ansible.builtin.command: docker restart {{ inventory_hostname }}
+      delegate_to: localhost
+      changed_when: true
+
+    - name: Wait until systemd has started everything
+      ansible.builtin.systemd_service:
+        name: multi-user.target
+      register: boot
+      until: boot.status.ActiveState | default('') == 'active'
+      retries: 30
+      delay: 1
 
     - name: Set up the peer again
       ansible.builtin.include_tasks: ../resources/tasks/peer.yml
 
-    - name: Verify the applied state after the reboot
+    - name: Verify the applied state after the restart
       ansible.builtin.include_tasks: tasks/applied.yml
       vars:
         decoy_expected: false  # nobody made the decoy persistent
 
-    - name: Verify what gets through after the reboot
+    - name: Verify what gets through after the restart
       ansible.builtin.include_tasks: tasks/traffic.yml

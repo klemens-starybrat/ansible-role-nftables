@@ -1,8 +1,1 @@
----
-scenario:
-  test_sequence:
-    - syntax
-    - prepare
-    - converge
-    - idempotence
-    - verify
+../default/molecule.yml

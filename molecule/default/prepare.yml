@@ -1,12 +1,16 @@
 ---
-- name: Reset the VMs and set up the peer
+- name: Set up the peer
   ansible.builtin.import_playbook: ../resources/prepare.yml
 
 - name: Prepare a fresh host that runs other software with its own table
   hosts: all
-  become: true
   gather_facts: false
   tasks:
+    # Only to create the table below.
+    - name: Install nftables
+      ansible.builtin.apt:
+        name: nftables
+
     - name: Create a table that the role does not own
       ansible.builtin.command: nft add table ip decoy { chain c { counter accept\; }\; }
       changed_when: true

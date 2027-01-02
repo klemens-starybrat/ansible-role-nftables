@@ -262,6 +262,8 @@
           # Unload the unit even if it failed, so that the name can be used again.
           - --collect
           - "--on-active={{ nftables_deadman_delay }}"
+          # By default systemd may fire a timer up to a minute late.
+          - --timer-property=AccuracySec=100ms
           - "{{ nftables_nft_bin }}"
           - delete
           - table

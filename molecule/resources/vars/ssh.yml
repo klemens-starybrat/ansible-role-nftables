@@ -1,0 +1,14 @@
+---
+# Connect through the firewall. The usual `docker exec` bypasses it, so nothing
+# could be locked out.
+ansible_connection: ssh
+ansible_user: root
+ansible_host: "{{ lookup('ansible.builtin.pipe', 'docker inspect --format ' ~ ip_format ~ ' ' ~ inventory_hostname) }}"
+ip_format: "'{{ '{{' }}.NetworkSettings.Networks.bridge.IPAddress{{ '}}' }}'"
+ansible_ssh_private_key_file: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/id_ed25519"
+# A keepalive could revive a connection that the firewall has cut off, which would
+# hide the problem, so none is sent before the deadman has fired.
+ansible_ssh_common_args: >-
+  -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no
+  -o ControlMaster=auto -o ControlPersist=60s
+  -o ServerAliveInterval=300 -o ServerAliveCountMax=2

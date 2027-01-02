@@ -1,7 +1,6 @@
 ---
 - name: Verify the replacement rulesets
   hosts: all
-  become: true
   gather_facts: false
   tasks:
     - name: Assert that the file was installed verbatim
